@@ -22,6 +22,7 @@ from cap_harness.geometry import (
     rpy_deg_to_quaternion_wxyz,
     select_top_down_grasp,
     transform_point_cloud,
+    transform_pose,
 )
 
 
@@ -192,3 +193,20 @@ def test_obb_and_explicit_top_down_selection() -> None:
     assert selected is candidates.grasps[1]
     with pytest.raises(ValueError, match="expected 'world'"):
         select_top_down_grasp(candidates, frame="world")
+
+
+def test_near_unit_quaternion_normalizes_for_matrix_and_transform() -> None:
+    near_unit = np.array([1.0 + 9e-6, 0.0, 0.0, 0.0])
+    rotation = quaternion_wxyz_to_matrix(near_unit)
+    np.testing.assert_allclose(rotation.T @ rotation, np.eye(3), atol=1e-12)
+
+    pose = Pose(position=np.array([0.1, 0.2, 0.3]), quaternion_wxyz=near_unit, frame="camera")
+    assert np.linalg.norm(pose.quaternion_wxyz) == pytest.approx(1.0, abs=1e-12)
+    transformed = transform_pose(
+        pose,
+        np.eye(4),
+        source_frame="camera",
+        target_frame="base",
+    )
+    assert transformed.frame == "base"
+    np.testing.assert_allclose(transformed.position, [0.1, 0.2, 0.3], atol=1e-12)
