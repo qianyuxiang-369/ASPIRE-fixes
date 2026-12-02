@@ -237,3 +237,17 @@ def test_trace_summarizes_arrays_provider_frame_and_failure_code() -> None:
     assert trace.provider == "contact_graspnet"
     assert trace.failure_code == ErrorCode.NO_GRASP.value
     assert trace.inputs_summary["positional"][1]["type"] == "list"
+
+
+def test_runtime_builtins_support_allowed_import_and_reject_mutation() -> None:
+    from cap_harness.runtime import _SAFE_BUILTINS
+
+    executor = ProgramExecutor(ToolRegistry())
+    imported = executor.execute_program("import math\nresult = math.atan2(1.0, 1.0)")
+    assert imported.ok, imported.error
+    assert imported.result == pytest.approx(np.pi / 4)
+
+    with pytest.raises(TypeError):
+        _SAFE_BUILTINS["evil"] = object()
+    with pytest.raises(TypeError):
+        _SAFE_BUILTINS.clear()

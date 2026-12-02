@@ -10,6 +10,7 @@ import importlib
 import io
 import time
 from types import MappingProxyType
+from typing import NoReturn
 
 import numpy as np
 
@@ -42,7 +43,30 @@ def _restricted_import(name: str, globals=None, locals=None, fromlist=(), level=
     return importlib.import_module(name)
 
 
-_SAFE_BUILTINS = MappingProxyType(
+class _FrozenDict(dict[str, object]):
+    """Read-only ``dict`` subclass for CPython 3.10 ``__builtins__`` compatibility.
+
+    CPython 3.10's ``IMPORT_NAME`` opcode checks ``PyDict_Check`` on
+    ``globals['__builtins__']`` and raises ``SystemError`` on
+    ``MappingProxyType``. Subclassing ``dict`` avoids that crash while
+    preserving runtime immutability.
+    """
+
+    @staticmethod
+    def _readonly(*_args: object, **_kwargs: object) -> NoReturn:
+        raise TypeError("'_FrozenDict' object does not support item assignment")
+
+    __setitem__ = _readonly
+    __delitem__ = _readonly
+    clear = _readonly
+    pop = _readonly
+    popitem = _readonly
+    setdefault = _readonly
+    update = _readonly
+    __ior__ = _readonly
+
+
+_SAFE_BUILTINS = _FrozenDict(
     {
         "__import__": _restricted_import,
         "Exception": Exception,
