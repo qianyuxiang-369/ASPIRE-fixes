@@ -35,6 +35,18 @@
   },
   "gpu_runtime": {
     "arches": {
+      "sm_80": {
+        "cuda_arch_list": "8.0",
+        "profiles": [
+          "a100"
+        ]
+      },
+      "sm_86": {
+        "cuda_arch_list": "8.6",
+        "profiles": [
+          "a6000"
+        ]
+      },
       "sm_90": {
         "cuda_arch_list": "9.0",
         "profiles": [
