@@ -98,7 +98,7 @@ my confirmation before launching. Do not access real-robot code or instructions
 (AGENTS.md, docs/system2*.md, docs/yam-real.md, src/cap_harness/yam_real/).
 ```
 
-Before running, set up the host (CUDA, uv, and the Hugging Face token for the gated SAM3 weights) with [`docs/host-setup.md`](docs/host-setup.md).
+Before running, set up the host (CUDA, uv, and the Hugging Face token for the gated SAM3 weights) with [`docs/host-setup.md`](docs/host-setup.md). For benchmark setup, public CaP APIs, and the multi-venv provider topology, see [`docs/libero-pro.md`](docs/libero-pro.md), [`docs/robosuite.md`](docs/robosuite.md), [`docs/api-reference.md`](docs/api-reference.md), and [`docs/environments.md`](docs/environments.md).
 
 **Reference agent environments:** ASPIRE is coding-agent agnostic. The simulation workflow is packaged as agent skills for Claude Code ([`.claude/skills/`](.claude/skills/)) and Codex ([`.codex/skills/`](.codex/skills/)): `iterative-debugging` and `evosearch`. [`AGENTS.md`](AGENTS.md) holds the execution rules for the real-robot System 2 agent ([operator runbook](docs/system2.md)) and is not needed for simulation runs.
 
