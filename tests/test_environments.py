@@ -208,3 +208,30 @@ def test_profiles_resolve_from_the_gpu_compute_capability() -> None:
     assert environments.profile_for_gpu("sm_10", "", REPO_ROOT) is None
     with pytest.raises(ValueError):
         environments.arch_for_compute_capability("ada")
+
+
+def test_configure_simulation_runtime_env_mirrors_single_gpu_and_torch_flag(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "3")
+    monkeypatch.delenv("MUJOCO_EGL_DEVICE_ID", raising=False)
+    monkeypatch.delenv("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD", raising=False)
+
+    applied = environments.configure_simulation_runtime_env("libero-pro")
+    assert applied == {
+        "MUJOCO_EGL_DEVICE_ID": "3",
+        "TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD": "1",
+    }
+    assert environments.os.environ["MUJOCO_EGL_DEVICE_ID"] == "3"
+    assert environments.os.environ["TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD"] == "1"
+
+    # Respect an explicit MUJOCO_EGL_DEVICE_ID override.
+    monkeypatch.setenv("MUJOCO_EGL_DEVICE_ID", "1")
+    assert environments.configure_simulation_runtime_env("robosuite") == {}
+    assert environments.os.environ["MUJOCO_EGL_DEVICE_ID"] == "1"
+
+    # Do not guess EGL device ID when CUDA_VISIBLE_DEVICES is multi-GPU or non-numeric.
+    monkeypatch.delenv("MUJOCO_EGL_DEVICE_ID", raising=False)
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0,1")
+    assert environments.configure_simulation_runtime_env("robosuite") == {}
+    assert "MUJOCO_EGL_DEVICE_ID" not in environments.os.environ

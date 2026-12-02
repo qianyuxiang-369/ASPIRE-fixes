@@ -219,3 +219,23 @@ def required_provider_ports(
 ) -> tuple[int, ...]:
     topo = topology or load_topology(repo_root)
     return tuple(int(p) for p in topo["required_provider_ports"])
+
+
+def configure_simulation_runtime_env(benchmark: str) -> dict[str, str]:
+    """Apply safe GPU/EGL and PyTorch defaults for simulation benchmarks.
+
+    EGL device enumeration ignores ``CUDA_VISIBLE_DEVICES`` and renders on GPU 0
+    unless ``MUJOCO_EGL_DEVICE_ID`` is set. When a caller isolates a single
+    integer GPU via ``CUDA_VISIBLE_DEVICES`` without setting
+    ``MUJOCO_EGL_DEVICE_ID``, mirror it so rendering stays on the assigned card.
+    """
+    applied: dict[str, str] = {}
+    if benchmark in {"libero-pro", "robosuite"} and not os.environ.get("MUJOCO_EGL_DEVICE_ID"):
+        cuda_visible = os.environ.get("CUDA_VISIBLE_DEVICES", "").strip()
+        if cuda_visible.isdigit():
+            os.environ["MUJOCO_EGL_DEVICE_ID"] = cuda_visible
+            applied["MUJOCO_EGL_DEVICE_ID"] = cuda_visible
+    if benchmark == "libero-pro" and not os.environ.get("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD"):
+        os.environ["TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD"] = "1"
+        applied["TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD"] = "1"
+    return applied

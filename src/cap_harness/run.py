@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .api import CapApi
 from .artifacts import RunRecorder, StepLimitReached, TracedProvider, redact
+from .environments import configure_simulation_runtime_env
 from .libero.adapter import LiberoAdapter
 from .libero.registry import LiberoSuiteRegistry
 from .providers.curobo.client import DEFAULT_CUROBO_URL, CuRoboProvider
@@ -95,6 +96,7 @@ def run_program(
         raise ValueError("max_steps must be positive")
     if camera_width <= 0 or camera_height <= 0:
         raise ValueError("camera dimensions must be positive")
+    configure_simulation_runtime_env(benchmark)
     source = program_path.read_text(encoding="utf-8")
     if not source.strip():
         raise ValueError("program file must contain non-empty Python source")

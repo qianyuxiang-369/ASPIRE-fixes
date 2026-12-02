@@ -384,8 +384,10 @@ def _validate_command(args: argparse.Namespace) -> int:
 
 
 def _run_command(args: argparse.Namespace) -> int:
+    from cap_harness.environments import configure_simulation_runtime_env
     from cap_harness.run import run_program
 
+    configure_simulation_runtime_env(args.benchmark)
     outcome = run_program(
         benchmark=args.benchmark,
         suite=args.suite,
@@ -420,7 +422,9 @@ def _run_batch_command(args: argparse.Namespace) -> int:
     import time
 
     from cap_harness.batch import parse_seed_arguments, run_seeds, summarize
+    from cap_harness.environments import configure_simulation_runtime_env
 
+    configure_simulation_runtime_env(args.benchmark)
     seeds = parse_seed_arguments(args.seeds)
     results_jsonl = args.results_jsonl or args.output_root / "batch-results.jsonl"
     summary_path = args.summary or args.output_root / "batch.json"
