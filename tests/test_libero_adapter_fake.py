@@ -462,3 +462,13 @@ def test_metadata_extensions_are_allowlisted_and_close_is_idempotent(tmp_path) -
     adapter.close()
     adapter.close()
     assert env.close_calls == 1
+
+
+def test_saved_reset_accepts_ndarray_init_states(tmp_path) -> None:
+    adapter, env, _ = _build_adapter(tmp_path)
+    adapter.registry.get_init_states = lambda _metadata: np.array([0.05, 0.10, 0.15], dtype=np.float64)
+
+    observation = adapter.reset(("libero_goal_task", 2), seed=2)
+
+    assert env.selected_init_state == pytest.approx(0.10)
+    np.testing.assert_allclose(observation.robot_state.joint_positions["primary"], 0.10)
