@@ -472,3 +472,28 @@ def test_saved_reset_accepts_ndarray_init_states(tmp_path) -> None:
 
     assert env.selected_init_state == pytest.approx(0.10)
     np.testing.assert_allclose(observation.robot_state.joint_positions["primary"], 0.10)
+
+
+def test_execute_trajectory_extends_settle_while_making_progress(tmp_path) -> None:
+    adapter, _env, _ = _build_adapter(tmp_path)
+    observation = adapter.reset(("libero_goal_task", 2), seed=1)
+    start = observation.robot_state.joint_positions["primary"]
+    # At max step 0.25 / 20 = 0.0125 rad/tick, a 1.8 rad move takes ~144 ticks (> 120).
+    target = start + 1.8
+    trajectory = Trajectory(
+        joint_positions=np.expand_dims(target, axis=0),
+        dt_s=0.05,
+        joint_names=observation.robot_state.joint_names["primary"],
+        planner="test",
+        collision_aware=False,
+        expected_start=observation.robot_state,
+        embodiment="libero",
+    )
+
+    result = adapter.execute_trajectory(trajectory)
+
+    assert result.ok
+    assert result.steps_executed > 120
+    assert result.final_observation is not None
+    final_joints = result.final_observation.robot_state.joint_positions["primary"]
+    assert np.max(np.abs(final_joints - target)) <= 0.01
