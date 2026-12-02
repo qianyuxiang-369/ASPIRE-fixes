@@ -8,7 +8,7 @@ import pytest
 from cap_harness import environments
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-PROFILES = ("rtx5090", "l40")
+PROFILES = ("rtx5090", "l40", "h100")
 
 
 def test_topology_loads_and_is_internally_consistent() -> None:
@@ -198,10 +198,12 @@ def test_environment_architecture_doc_is_present_and_linked() -> None:
 
 def test_profiles_resolve_from_the_gpu_compute_capability() -> None:
     assert environments.arch_for_compute_capability("8.9") == "sm_89"
+    assert environments.arch_for_compute_capability("9.0") == "sm_90"
     assert environments.arch_for_compute_capability("12.0") == "sm_120"
     assert environments.profile_for_gpu("sm_89", "NVIDIA GeForce RTX 4090", REPO_ROOT) == "rtx4090"
     assert environments.profile_for_gpu("sm_89", "NVIDIA L40", REPO_ROOT) == "l40"
     assert environments.profile_for_gpu("sm_89", "", REPO_ROOT) in {"rtx4090", "rtx5880"}
+    assert environments.profile_for_gpu("sm_90", "NVIDIA H100 80GB HBM3", REPO_ROOT) == "h100"
     assert environments.profile_for_gpu("sm_120", "NVIDIA GeForce RTX 5090", REPO_ROOT) == "rtx5090"
     assert environments.profile_for_gpu("sm_10", "", REPO_ROOT) is None
     with pytest.raises(ValueError):

@@ -35,6 +35,12 @@
   },
   "gpu_runtime": {
     "arches": {
+      "sm_90": {
+        "cuda_arch_list": "9.0",
+        "profiles": [
+          "h100"
+        ]
+      },
       "sm_120": {
         "cuda_arch_list": "12.0",
         "profiles": [
