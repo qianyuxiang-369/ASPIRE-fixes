@@ -512,3 +512,51 @@ def test_navigation_fails_loudly_when_the_base_leaves_the_floor() -> None:
     assert result.error.code == ErrorCode.TERMINATED
     assert "left the floor" in result.error.message
     assert result.error.details["base_height_m"] < -30.0
+
+
+def test_execute_trajectory_extends_settle_while_making_progress_and_times_out_on_stall() -> None:
+    adapter, factory = _adapter()
+    adapter.reset("turning_on_radio", 1)
+    env = factory.envs[0]
+    robot = env.robots[0]
+    original_step = env.step
+
+    def rate_limited_step(action):
+        target = np.asarray(action, dtype=np.float64)
+        delta = np.clip(target - robot.q, -0.015, 0.015)
+        return original_step(robot.q + delta)
+
+    env.step = rate_limited_step
+    state = adapter.get_robot_state()
+    target_joints = state.joint_positions["primary"] + 2.1
+    long_move = Trajectory(
+        joint_positions=np.expand_dims(target_joints, axis=0),
+        dt_s=1 / 30,
+        joint_names=state.joint_names["primary"],
+        planner="test",
+        collision_aware=False,
+        expected_start=state,
+        arm="primary",
+        embodiment="behavior",
+    )
+    result = adapter.execute_trajectory(long_move)
+    assert result.ok
+    assert result.steps_executed > 120
+    assert max(result.final_errors.values()) <= 0.01
+
+    env.step = lambda _action: original_step(robot.q.copy())
+    stalled_state = adapter.get_robot_state()
+    stalled_move = Trajectory(
+        joint_positions=np.expand_dims(stalled_state.joint_positions["primary"] + 0.5, axis=0),
+        dt_s=1 / 30,
+        joint_names=stalled_state.joint_names["primary"],
+        planner="test",
+        collision_aware=False,
+        expected_start=stalled_state,
+        arm="primary",
+        embodiment="behavior",
+    )
+    stalled = adapter.execute_trajectory(stalled_move)
+    assert not stalled.ok
+    assert stalled.steps_executed == 120
+    assert stalled.error is not None and stalled.error.code == ErrorCode.TIMEOUT

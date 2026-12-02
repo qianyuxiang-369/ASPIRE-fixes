@@ -43,6 +43,7 @@ from cap_harness.contracts import (
     SynchronizedTrajectory,
     TaskContext,
     Trajectory,
+    TrajectorySettleMonitor,
 )
 from cap_harness.errors import ApiError, ErrorCode
 from cap_harness.geometry import invert_transform, matrix_to_pose
@@ -1067,7 +1068,11 @@ class BehaviorAdapter:
                 return terminal(result, joint_errors(final))
         assert final is not None
         errors = joint_errors(final)
-        for _ in range(TRAJECTORY_MAX_STEPS_PER_WAYPOINT - 1):
+        monitor = TrajectorySettleMonitor(
+            max(max(errors.values()), trunk_error()),
+            base_steps=TRAJECTORY_MAX_STEPS_PER_WAYPOINT,
+        )
+        while not monitor.should_stop_for_stall():
             if (
                 max(errors.values()) <= TRAJECTORY_TOLERANCE_RAD
                 and trunk_error() <= TRUNK_TOLERANCE_RAD
@@ -1083,6 +1088,7 @@ class BehaviorAdapter:
             errors = joint_errors(final)
             if result.terminated or result.truncated:
                 return terminal(result, errors)
+            monitor.record_step(max(max(errors.values()), trunk_error()))
         torso_error = trunk_error()
         if max(errors.values()) > TRAJECTORY_TOLERANCE_RAD or torso_error > TRUNK_TOLERANCE_RAD:
             return ExecutionResult(
@@ -1092,7 +1098,13 @@ class BehaviorAdapter:
                 error=ApiError(
                     ErrorCode.TIMEOUT,
                     "final trajectory waypoint did not converge",
-                    details={"joint_error_rad": errors, "torso_error_rad": torso_error},
+                    details={
+                        "joint_error_rad": errors,
+                        "torso_error_rad": torso_error,
+                        "max_steps": TRAJECTORY_MAX_STEPS_PER_WAYPOINT,
+                        "max_settle_steps": monitor.max_steps,
+                        "settle_steps_executed": monitor.settle_steps,
+                    },
                 ),
                 final_errors=errors,
             )

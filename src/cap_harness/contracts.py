@@ -1485,12 +1485,60 @@ class ExecutionResult:
         )
 
 
+TRAJECTORY_BASE_SETTLE_STEPS = 120
+TRAJECTORY_MAX_SETTLE_STEPS = 400
+TRAJECTORY_PROGRESS_WINDOW = 20
+TRAJECTORY_PROGRESS_MIN_DELTA_RAD = 1e-3
+
+
+class TrajectorySettleMonitor:
+    """Track joint-error convergence so long moves finish while stalled moves time out."""
+
+    def __init__(
+        self,
+        initial_error: float,
+        *,
+        base_steps: int = TRAJECTORY_BASE_SETTLE_STEPS,
+        max_steps: int = TRAJECTORY_MAX_SETTLE_STEPS,
+        progress_window: int = TRAJECTORY_PROGRESS_WINDOW,
+        min_delta: float = TRAJECTORY_PROGRESS_MIN_DELTA_RAD,
+    ) -> None:
+        self.base_steps = base_steps
+        self.max_steps = max_steps
+        self.progress_window = progress_window
+        self.min_delta = min_delta
+        self.best_error = float(initial_error)
+        self.steps_since_progress = 0
+        self.settle_steps = 0
+
+    def should_stop_for_stall(self) -> bool:
+        """Stop after ``base_steps - 1`` settle ticks unless error is still dropping."""
+        return self.settle_steps >= self.max_steps - 1 or (
+            self.settle_steps >= self.base_steps - 1
+            and self.steps_since_progress >= self.progress_window
+        )
+
+    def record_step(self, error: float) -> None:
+        """Record one settle tick and update progress tracking."""
+        self.settle_steps += 1
+        current = float(error)
+        if current < self.best_error - self.min_delta:
+            self.best_error = current
+            self.steps_since_progress = 0
+        else:
+            self.steps_since_progress += 1
+
+
 __all__ = [
     "DEFAULT_EMBODIMENT",
     "DEFAULT_JOINT_NAMES",
     "JOINT_DIMENSION",
     "JOINT_DIMENSIONS",
     "SUPPORTED_JOINT_DIMENSIONS",
+    "TRAJECTORY_BASE_SETTLE_STEPS",
+    "TRAJECTORY_MAX_SETTLE_STEPS",
+    "TRAJECTORY_PROGRESS_MIN_DELTA_RAD",
+    "TRAJECTORY_PROGRESS_WINDOW",
     "ArmCommand",
     "CameraObservation",
     "DepthEstimateResult",
@@ -1517,4 +1565,5 @@ __all__ = [
     "SynchronizedTrajectory",
     "TaskContext",
     "Trajectory",
+    "TrajectorySettleMonitor",
 ]

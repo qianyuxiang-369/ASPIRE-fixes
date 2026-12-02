@@ -22,6 +22,7 @@ from cap_harness.contracts import (
     SynchronizedTrajectory,
     TaskContext,
     Trajectory,
+    TrajectorySettleMonitor,
 )
 from cap_harness.errors import ApiError, ErrorCode
 from cap_harness.geometry import invert_transform, matrix_to_pose, transform_pose
@@ -555,7 +556,10 @@ class RobosuiteAdapter:
             arm: float(np.max(np.abs(final.robot_state.joint_positions[arm] - values[-1])))
             for arm, values in positions.items()
         }
-        for _ in range(TRAJECTORY_MAX_STEPS_PER_WAYPOINT - 1):
+        monitor = TrajectorySettleMonitor(
+            max(errors.values()), base_steps=TRAJECTORY_MAX_STEPS_PER_WAYPOINT
+        )
+        while not monitor.should_stop_for_stall():
             if max(errors.values()) <= TRAJECTORY_TOLERANCE_RAD:
                 break
             result = self.step(RobotAction(commands(count - 1)))
@@ -583,6 +587,7 @@ class RobosuiteAdapter:
                     final_errors=errors,
                     diagnostics={"joint_error_rad": errors},
                 )
+            monitor.record_step(max(errors.values()))
         if max(errors.values()) > TRAJECTORY_TOLERANCE_RAD:
             return ExecutionResult(
                 ok=False,
@@ -591,7 +596,12 @@ class RobosuiteAdapter:
                 error=ApiError(
                     ErrorCode.TIMEOUT,
                     "final trajectory waypoint did not converge",
-                    details={"joint_error_rad": errors},
+                    details={
+                        "joint_error_rad": errors,
+                        "max_steps": TRAJECTORY_MAX_STEPS_PER_WAYPOINT,
+                        "max_settle_steps": monitor.max_steps,
+                        "settle_steps_executed": monitor.settle_steps,
+                    },
                 ),
                 final_errors=errors,
             )

@@ -20,6 +20,7 @@ from cap_harness.contracts import (
     StepResult,
     TaskContext,
     Trajectory,
+    TrajectorySettleMonitor,
 )
 from cap_harness.errors import ApiError, ErrorCode
 from cap_harness.libero.codec import LIBERO_ACTION_DIMENSION, LiberoActionCodec
@@ -31,12 +32,6 @@ PRIMARY_ARM = "primary"
 PANDA_JOINT_NAMES: tuple[str, ...] = tuple(f"robot0_joint{i}" for i in range(1, 8))
 TRAJECTORY_JOINT_TOLERANCE_RAD = 0.01
 TRAJECTORY_MAX_STEPS_PER_WAYPOINT = 120
-# Allow long, collision-free joint moves (e.g. large wrist reorientations) to
-# keep settling past the base 120-step budget as long as joint error is
-# actively decreasing, while still timing out promptly if the arm stalls.
-TRAJECTORY_MAX_SETTLE_STEPS = 400
-TRAJECTORY_PROGRESS_WINDOW = 20
-TRAJECTORY_PROGRESS_MIN_DELTA_RAD = 1e-3
 
 _LiberoAdapterT = TypeVar("_LiberoAdapterT", bound="LiberoAdapter")
 
@@ -841,16 +836,11 @@ class LiberoAdapter:
                 np.abs(final_observation.robot_state.joint_positions[PRIMARY_ARM] - final_joints)
             )
         )
-        best_error_rad = error_rad
-        steps_since_progress = 0
-        settle_steps = 0
-        for settle_step in range(TRAJECTORY_MAX_SETTLE_STEPS - 1):
+        monitor = TrajectorySettleMonitor(
+            error_rad, base_steps=TRAJECTORY_MAX_STEPS_PER_WAYPOINT
+        )
+        while not monitor.should_stop_for_stall():
             if error_rad <= TRAJECTORY_JOINT_TOLERANCE_RAD or terminated or truncated:
-                break
-            if (
-                settle_step >= TRAJECTORY_MAX_STEPS_PER_WAYPOINT - 1
-                and steps_since_progress >= TRAJECTORY_PROGRESS_WINDOW
-            ):
                 break
             result = apply_waypoint(len(trajectory.joint_positions) - 1)
             if not result.ok or result.observation is None:
@@ -868,7 +858,6 @@ class LiberoAdapter:
                     diagnostics={"failed_waypoint": len(trajectory.joint_positions) - 1},
                 )
             steps_executed += 1
-            settle_steps += 1
             final_observation = result.observation
             terminated, truncated = result.terminated, result.truncated
             error_rad = float(
@@ -878,11 +867,7 @@ class LiberoAdapter:
                     )
                 )
             )
-            if error_rad < best_error_rad - TRAJECTORY_PROGRESS_MIN_DELTA_RAD:
-                best_error_rad = error_rad
-                steps_since_progress = 0
-            else:
-                steps_since_progress += 1
+            monitor.record_step(error_rad)
         if error_rad > TRAJECTORY_JOINT_TOLERANCE_RAD and not (terminated or truncated):
             return ExecutionResult(
                 ok=False,
@@ -895,8 +880,8 @@ class LiberoAdapter:
                         "joint_error_rad": error_rad,
                         "tolerance_rad": TRAJECTORY_JOINT_TOLERANCE_RAD,
                         "max_steps": TRAJECTORY_MAX_STEPS_PER_WAYPOINT,
-                        "max_settle_steps": TRAJECTORY_MAX_SETTLE_STEPS,
-                        "settle_steps_executed": settle_steps,
+                        "max_settle_steps": monitor.max_steps,
+                        "settle_steps_executed": monitor.settle_steps,
                     },
                 ),
                 diagnostics={"failed_waypoint": len(trajectory.joint_positions) - 1},

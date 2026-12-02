@@ -496,6 +496,29 @@ def test_trajectory_advances_intermediate_waypoints_at_fixed_rate() -> None:
     np.testing.assert_allclose(env.actions[-1][0:7], 0.4)
 
 
+def test_synchronized_trajectory_extends_settle_while_making_progress() -> None:
+    adapter, _env, observation = _adapter()
+    # FakeEnv steps at action/20 <= 0.05 rad/tick; a 6.5 rad move needs ~130 ticks (> 120).
+    trajectory = SynchronizedTrajectory(
+        joint_positions={
+            "primary": np.array([[6.5] * 7]),
+            "secondary": np.array([[-6.5] * 7]),
+        },
+        dt_s=0.05,
+        joint_names=observation.robot_state.joint_names,
+        planner="long-move-test",
+        collision_aware=False,
+        expected_start=observation.robot_state,
+    )
+
+    result = adapter.execute_trajectory(trajectory)
+
+    assert result.ok
+    assert result.steps_executed > 120
+    assert result.final_observation is not None
+    assert max(result.final_errors.values()) <= 0.01
+
+
 @pytest.fixture
 def robot_state():
     from cap_harness.contracts import Pose, RobotState
