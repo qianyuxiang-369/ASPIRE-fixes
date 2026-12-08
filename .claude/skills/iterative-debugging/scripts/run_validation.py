@@ -106,6 +106,7 @@ def build_identity(
     max_steps: int,
     camera_width: int,
     camera_height: int,
+    split: str | None = None,
 ) -> dict:
     return {
         "benchmark": benchmark,
@@ -114,6 +115,10 @@ def build_identity(
         "code_sha256": sha256_file(program),
         "seeds": sorted(set(seeds)),
         "init_mode": init_mode,
+        # A split changes which episodes exist, so it must change the run
+        # identity: resuming a target-split manifest with pretrain episodes (or
+        # vice versa) would score a different experiment against this one.
+        "split": split,
         "max_steps": max_steps,
         "camera_width": camera_width,
         "camera_height": camera_height,
@@ -140,6 +145,10 @@ def _stated_horizon(benchmark: str, suite: str, task_id: int) -> int:
             from cap_harness.robosuite.registry import RobosuiteTaskRegistry
 
             stated = RobosuiteTaskRegistry().resolve(suite, task_id).horizon
+        elif benchmark == "robocasa365":
+            from cap_harness.robocasa365.registry import RoboCasa365TaskRegistry
+
+            stated = RoboCasa365TaskRegistry().resolve(suite, task_id).horizon
         else:
             stated = None
     except ImportError as exc:
@@ -192,6 +201,15 @@ def parse_args() -> argparse.Namespace:
         default=None,
         choices=("saved", "seeded"),
         help="default: seeded for libero-pro, saved for every other benchmark",
+    )
+    parser.add_argument(
+        "--split",
+        choices=("target", "pretrain"),
+        default=None,
+        help=(
+            "robocasa365 scene distribution, as `cap-harness run --split`; part of the "
+            "run identity, so a target-split validation never resumes a default-split manifest"
+        ),
     )
     parser.add_argument(
         "--max-steps",
@@ -258,6 +276,10 @@ def read_seed_outcome(run_dir: Path) -> dict | None:
         "task_success": bool(outcome.get("task_success")),
         "termination_reason": outcome.get("termination_reason"),
         "steps_executed": outcome.get("steps_executed"),
+        # Dual scoring criteria: the official predicate at program end, plus the
+        # first tick that ever satisfied it (null when it never did).
+        "success_observed_step": outcome.get("success_observed_step"),
+        "episode_fingerprint": outcome.get("episode_fingerprint"),
         "run_dir": str(run_dir),
     }
 
@@ -411,6 +433,8 @@ def run_batched(
         "--summary",
         str(manifest_path.parent / "batch.json"),
     ]
+    if args.split is not None:
+        command += ["--split", args.split]
     print(
         f"batch: {len(pending)} seed(s) on {args.workers} worker(s) -> {logs}",
         flush=True,
@@ -505,13 +529,17 @@ def main() -> int:
         args.init_mode = "seeded" if args.benchmark == "libero-pro" else "saved"
     if args.workers < 1:
         raise SystemExit("--workers must be at least 1")
-    if args.workers > 1 and args.benchmark not in {"libero-pro", "robosuite"}:
-        raise SystemExit("worker reuse only supports libero-pro and robosuite; use --workers 1")
-    if args.init_mode != "saved" and args.benchmark != "libero-pro":
+    if args.workers > 1 and args.benchmark not in {"libero-pro", "robocasa365", "robosuite"}:
         raise SystemExit(
-            "init_mode 'seeded' is only supported for the libero-pro benchmark; "
-            "pass --init-mode saved for other benchmarks"
+            "worker reuse only supports libero-pro, robocasa365, and robosuite; use --workers 1"
         )
+    if args.init_mode != "saved" and args.benchmark not in {"libero-pro", "robocasa365"}:
+        raise SystemExit(
+            "init_mode 'seeded' is only supported for the libero-pro and robocasa365 "
+            "benchmarks; pass --init-mode saved for other benchmarks"
+        )
+    if args.split is not None and args.benchmark != "robocasa365":
+        raise SystemExit("--split is only meaningful for the robocasa365 benchmark")
     # Resolve caller-relative paths before chdir, so relative --program /
     # --output-root are interpreted against the invoking cwd, not ROOT.
     program = args.program.resolve()
@@ -541,6 +569,7 @@ def main() -> int:
         program=program,
         seeds=seeds,
         init_mode=args.init_mode,
+        split=args.split,
         max_steps=args.max_steps,
         camera_width=args.camera_width,
         camera_height=args.camera_height,
@@ -638,6 +667,8 @@ def main() -> int:
             args.init_mode,
             "--flat-run-dir",
         ]
+        if args.split is not None:
+            command += ["--split", args.split]
         print(f"seed {seed:02d}: RUN -> {log_path}", flush=True)
         with log_path.open("w") as log:
             process = subprocess.run(

@@ -556,6 +556,32 @@ def check_robosuite_packages(config: DoctorConfig) -> CheckResult:
     )
 
 
+def check_robocasa365_packages(config: DoctorConfig) -> CheckResult:
+    imported, failures = _import_packages(("robosuite", "robocasa", "mujoco"))
+    return _result(
+        "robocasa365_package_imports",
+        not failures,
+        not config.unit_mode,
+        "all required RoboCasa365 packages import",
+        f"{len(failures)} RoboCasa365 package import(s) failed",
+        {"imported": imported, "failures": failures},
+    )
+
+
+def check_robocasa365_source(config: DoctorConfig) -> CheckResult:
+    checkout = config.repository_root / "third_party/robocasa365"
+    assets_dir = checkout / "robocasa/models/assets"
+    ok = checkout.is_dir() and (assets_dir / "fixtures").is_dir() and (assets_dir / "textures").is_dir()
+    return _result(
+        "robocasa365_source",
+        ok,
+        True,
+        "RoboCasa365 checkout and core kitchen assets are present",
+        "RoboCasa365 checkout or kitchen assets are missing",
+        {"path": str(checkout), "assets_dir": str(assets_dir)},
+    )
+
+
 def check_robosuite_source(config: DoctorConfig) -> CheckResult:
     checkout = config.repository_root / "third_party/robosuite"
     lock = config.repository_root / "configs/dependency-lock.json"
@@ -893,8 +919,31 @@ def _default_reset_probe(target: ResetTarget) -> Mapping[str, Any]:
             "seed": target.seed,
             "task_language_present": bool(language),
         }
+    if target.embodiment == "robocasa365":
+        from cap_harness.robocasa365.adapter import RoboCasa365Adapter
+        from cap_harness.robocasa365.registry import RoboCasa365TaskRegistry
+        from cap_harness.validation import validate_observation_schema
+
+        registry = RoboCasa365TaskRegistry()
+        suite_name = target.suite or registry.available_suites[0]
+        metadata = registry.resolve(suite_name, 0 if target.task_id is None else target.task_id)
+        adapter = RoboCasa365Adapter(registry=registry, camera_width=256, camera_height=256)
+        try:
+            observation = adapter.reset(metadata, target.seed)
+            language = adapter.get_task_context().language
+            validate_observation_schema(observation)
+        finally:
+            adapter.close()
+        return {
+            "embodiment": "robocasa365",
+            "suite": metadata.suite_name,
+            "task_id": metadata.task_id,
+            "task_name": metadata.task_name,
+            "seed": target.seed,
+            "task_language_present": bool(language),
+        }
     if target.embodiment != "libero":
-        raise ValueError("reset embodiment must be 'behavior', 'libero' or 'robosuite'")
+        raise ValueError("reset embodiment must be 'behavior', 'libero', 'robocasa365', or 'robosuite'")
 
     from cap_harness.validation import (
         _default_adapter_factory,
@@ -1041,8 +1090,17 @@ def run_doctor(
                 lambda: check_behavior_environment(config),
             ),
         )
+    elif config.embodiment == "robocasa365":
+        embodiment_checks = (
+            (
+                "robocasa365_package_imports",
+                not config.unit_mode,
+                lambda: check_robocasa365_packages(config),
+            ),
+            ("robocasa365_source", True, lambda: check_robocasa365_source(config)),
+        )
     else:
-        raise ValueError("doctor embodiment must be 'behavior', 'libero' or 'robosuite'")
+        raise ValueError("doctor embodiment must be 'behavior', 'libero', 'robocasa365', or 'robosuite'")
     operations: tuple[tuple[str, bool, Callable[[], CheckResult]], ...] = (
         ("python", True, lambda: check_python(config)),
         ("platform", not config.unit_mode, lambda: check_platform(config)),

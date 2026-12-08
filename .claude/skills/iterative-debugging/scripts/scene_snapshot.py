@@ -5,7 +5,7 @@
 #   cap-harness run --benchmark <benchmark> --suite <suite> --task-id <id> --seed <FIRST_DEV_SEED> \
 #     --program .claude/skills/iterative-debugging/scripts/scene_snapshot.py \
 #     --output-root "$TASK_DIR/debug/explore" --flat-run-dir --no-videos \
-#     --init-mode <seeded for libero-pro | saved for robosuite; omit for behavior>
+#     --init-mode <seeded for libero-pro | saved for robosuite/robocasa365; omit for behavior>
 #
 # Generated programs cannot import modules or touch the filesystem; the harness
 # records everything. This program:

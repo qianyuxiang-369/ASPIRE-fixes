@@ -15,7 +15,7 @@ parameter to the Agent tool with `subagent_type: "general-purpose"` and
 
 ## Task Assignment
 
-BENCHMARK: <libero-pro|robosuite>
+BENCHMARK: <libero-pro|robosuite|robocasa365>
 SUITE:     <full suite name, e.g. libero_goal_swap>
 TASK_ID:   <integer task id>
 GPU:       <assigned simulation GPU>
@@ -117,6 +117,17 @@ This is a provenance rule, not only an API-name ban:
   its strategy used forbidden information, quarantine it, leave `fix_code.py` absent, and report
   the result as invalid; never rewrite it to hide its provenance.
 
+**Benchmark source isolation (applies to you, the debugging worker — not just the program):**
+while exploring and debugging you may read harness code and docs under `src/cap_harness/`,
+`docs/`, and `examples/`, but you must NOT read the benchmark's own implementation under
+`third_party/` for the assigned benchmark — task/environment class definitions, success
+predicates (`_check_success`), dataset registries, layout/style scene definitions, or asset
+geometry files. Everything you may know about the task comes from its language instruction and
+what the cameras render. A fix whose reasoning was derived from benchmark internals (for example
+the exact success predicate, a placement stand-off, or a fixture's ground-truth pose) is invalid
+evidence: quarantine it like any other provenance violation. Worker logs are audited for
+`third_party/` reads after each run.
+
 **ALLOWED APIs** (the only tools available to robot programs — signatures in
 `docs/api-reference.md`):
 
@@ -181,13 +192,15 @@ Every command below is written with these five variables. Set them once, from th
 `$BENCHMARK`, and use them verbatim afterwards. (`behavior` has its own template:
 [behavior/subagent-prompt.md](behavior/subagent-prompt.md).)
 
-| | `libero-pro` | `robosuite` |
-|---|---|---|
-| `CAP_HARNESS` | `.venv-libero/bin/cap-harness` | `.venv-robosuite/bin/cap-harness` |
-| `INIT_MODE` | `seeded` | `saved` (`seeded` is a LIBERO-only switch) |
-| Default seeds | development 51–65; unseen-check 66–80; held-out 1–50 | development 101–125; unseen-check 126–130; held-out 1–100 |
-| `SERVICE_PORTS` | `8114 8115 8116` | `8114 8115 8116` (add `8118` for cuRobo programs) |
-| `RUN_ENV` | `LIBERO_CONFIG_PATH=$PWD/.libero MUJOCO_GL=egl PYOPENGL_PLATFORM=egl EGL_PLATFORM=device TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1 MUJOCO_EGL_DEVICE_ID=$GPU` | `MUJOCO_GL=egl PYOPENGL_PLATFORM=egl EGL_PLATFORM=device MUJOCO_EGL_DEVICE_ID=$GPU` |
+| | `libero-pro` | `robosuite` | `robocasa365` |
+|---|---|---|---|
+| `CAP_HARNESS` | `.venv-libero/bin/cap-harness` | `.venv-robosuite/bin/cap-harness` | `.venv-robocasa/bin/cap-harness` |
+| `INIT_MODE` | `seeded` | `saved` (`seeded` is a LIBERO-only switch) | `saved` (pins each seed to one persisted episode; `seeded` is accepted but NOT reproducible for this benchmark) |
+| Default seeds | development 51–65; unseen-check 66–80; held-out 1–50 | development 101–125; unseen-check 126–130; held-out 1–100 | development 51–65; unseen-check 66–80; held-out 1–50 |
+| `SERVICE_PORTS` | `8114 8115 8116` | `8114 8115 8116` (add `8118` for cuRobo programs) | `8114 8115 8116` (add `8118` for cuRobo programs) |
+| `RUN_ENV` | `LIBERO_CONFIG_PATH=$PWD/.libero MUJOCO_GL=egl PYOPENGL_PLATFORM=egl EGL_PLATFORM=device TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1 MUJOCO_EGL_DEVICE_ID=$GPU` | `MUJOCO_GL=egl PYOPENGL_PLATFORM=egl EGL_PLATFORM=device MUJOCO_EGL_DEVICE_ID=$GPU` | `MUJOCO_GL=egl PYOPENGL_PLATFORM=egl EGL_PLATFORM=device MUJOCO_EGL_DEVICE_ID=$GPU` |
+
+For `robocasa365` (`PandaOmron`): cameras are `robot0_agentview_center`, `robot0_agentview_left`, `robot0_agentview_right`, and `robot0_eye_in_hand` (use `robot0_agentview_center` as default wide view). Mobile base extensions: `robocasa365.get_base_pose()` returns `(x, y, yaw)` in episode-start `odom`; `robocasa365.navigate_to_pose(x, y, yaw)` drives the base while keeping `robot0_base` calibrated at the arm pedestal. Torso extensions: `robocasa365.move_torso(height_m)` / `robocasa365.reset_torso()` servo the base's lifting column (0–0.34 m) — use them for high shelves instead of straining the arm's reach, and budget them: each servo costs ~20 ticks each way, which a 300-step horizon feels. Episodes are pinned per (task, seed) by the harness; two runs with the same seed are the same scene, so per-seed comparisons across program versions are valid evidence.
 
 Use the coordinator's seed assignment from `campaign.json`, including when resuming an existing
 run; the defaults above do not replace its saved settings. For the launch commands below, set

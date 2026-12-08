@@ -64,7 +64,7 @@ class PyRokiProvider:
                 arm=arm,
                 embodiment=embodiment,
             )
-        if robot_state.embodiment not in {"libero", "robosuite"}:
+        if robot_state.embodiment not in {"libero", "robocasa365", "robosuite"}:
             return self._failure(
                 ErrorCode.UNSUPPORTED,
                 f"PyRoki does not support embodiment {robot_state.embodiment!r}",

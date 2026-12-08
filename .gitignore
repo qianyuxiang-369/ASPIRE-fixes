@@ -13,4 +13,5 @@ artifacts/
 outputs/
 validation-output/
 .behavior-appdata/
+.cache/
 .env*

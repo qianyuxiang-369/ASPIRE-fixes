@@ -252,7 +252,7 @@ def main() -> int:
         body = fill(
             WORKER_TEMPLATE,
             {
-                "BENCHMARK: <libero-pro|robosuite|robocasa>": f"BENCHMARK: {args.benchmark}",
+                "BENCHMARK: <libero-pro|robosuite|robocasa365>": f"BENCHMARK: {args.benchmark}",
                 "SUITE:     <full suite name, e.g. libero_goal_swap>": f"SUITE:     {args.suite}",
                 "TASK_ID:   <integer task id>": f"TASK_ID:   {args.task_id}",
                 "GPU:       <assigned simulation GPU>": f"GPU:       {args.gpu}",

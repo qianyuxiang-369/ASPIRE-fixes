@@ -1,0 +1,32 @@
+[
+  {
+    "benchmark": "robocasa365",
+    "suite": "atomic_seen",
+    "task_id": 4,
+    "task_name": "navigate_kitchen"
+  },
+  {
+    "benchmark": "robocasa365",
+    "suite": "atomic_seen",
+    "task_id": 16,
+    "task_name": "turn_on_microwave"
+  },
+  {
+    "benchmark": "robocasa365",
+    "suite": "atomic_seen",
+    "task_id": 6,
+    "task_name": "open_drawer"
+  },
+  {
+    "benchmark": "robocasa365",
+    "suite": "atomic_seen",
+    "task_id": 5,
+    "task_name": "open_cabinet"
+  },
+  {
+    "benchmark": "robocasa365",
+    "suite": "atomic_seen",
+    "task_id": 8,
+    "task_name": "pick_place_counter_to_cabinet"
+  }
+]

@@ -70,6 +70,9 @@ class SeedResult:
     worker_seed_index: int
     max_rss_mb: float
     error: str | None
+    # First control tick that satisfied the official predicate, when the
+    # embodiment latches one; null before reset or for embodiments without it.
+    success_observed_step: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -176,6 +179,7 @@ def _run_seed(job: dict[str, Any]) -> dict[str, Any]:
     program_ok: bool | None = None
     task_success: bool | None = None
     termination_reason: str | None = None
+    success_observed_step: int | None = None
     error: str | None = None
 
     log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -205,6 +209,12 @@ def _run_seed(job: dict[str, Any]) -> dict[str, Any]:
                 camera_width=int(job["camera_width"]),
                 camera_height=int(job["camera_height"]),
                 init_mode=job["init_mode"],
+                episode_cache_dir=(
+                    Path(job["episode_cache_dir"])
+                    if job["episode_cache_dir"] is not None
+                    else None
+                ),
+                split=job.get("split"),
                 flat_layout=bool(job["flat_layout"]),
                 capture_videos=bool(job["capture_videos"]),
             )
@@ -212,6 +222,9 @@ def _run_seed(job: dict[str, Any]) -> dict[str, Any]:
             program_ok = bool(outcome.program_ok)
             task_success = outcome.task_success
             termination_reason = outcome.termination_reason
+            # Optional on the runner contract: embodiments without a latching
+            # evaluator (or a stub runner in tests) simply report None.
+            success_observed_step = getattr(outcome, "success_observed_step", None)
             # Worker protocol emits the run directory to its captured output.
             print(f"run: {run_dir}", flush=True)
         except (KeyboardInterrupt, SystemExit):
@@ -236,6 +249,7 @@ def _run_seed(job: dict[str, Any]) -> dict[str, Any]:
         worker_seed_index=seed_index,
         max_rss_mb=_max_rss_mb(),
         error=error,
+        success_observed_step=success_observed_step,
     ).to_dict()
 
 
@@ -274,6 +288,10 @@ def _task_horizon(benchmark: str, suite: str, task_id: int) -> int:
         from cap_harness.robosuite.registry import RobosuiteTaskRegistry
 
         stated = RobosuiteTaskRegistry().resolve(suite, task_id).horizon
+    elif benchmark == "robocasa365":
+        from cap_harness.robocasa365.registry import RoboCasa365TaskRegistry
+
+        stated = RoboCasa365TaskRegistry().resolve(suite, task_id).horizon
     else:
         stated = None
     return int(stated) if stated else DEFAULT_MAX_STEPS
@@ -293,6 +311,8 @@ def run_seeds(
     camera_width: int = 800,
     camera_height: int = 512,
     init_mode: str = "saved",
+    episode_cache_dir: Path | None = None,
+    split: str | None = None,
     flat_layout: bool = False,
     capture_videos: bool = True,
     log_dir: Path | None = None,
@@ -305,10 +325,11 @@ def run_seeds(
     Results stream to ``results_jsonl`` as they land, so an interrupted sweep
     leaves the seeds it finished on disk rather than nothing at all.
     """
-    if benchmark not in {"libero-pro", "robosuite"}:
+    if benchmark not in {"libero-pro", "robocasa365", "robosuite"}:
         raise ValueError(
-            f"run-batch does not accept {benchmark}: only libero-pro and robosuite "
-            "support worker reuse. Use a fresh `cap-harness run` process for each episode."
+            f"run-batch does not accept {benchmark}: only libero-pro, robocasa365, and "
+            "robosuite support worker reuse. Use a fresh `cap-harness run` process for each "
+            "episode."
         )
     if init_mode not in {"saved", "seeded"}:
         raise ValueError("init_mode must be 'saved' or 'seeded'")
@@ -350,6 +371,8 @@ def run_seeds(
             "camera_width": int(camera_width),
             "camera_height": int(camera_height),
             "init_mode": init_mode,
+            "episode_cache_dir": str(episode_cache_dir) if episode_cache_dir is not None else None,
+            "split": split,
             "flat_layout": bool(flat_layout),
             "capture_videos": bool(capture_videos),
             "log_path": str(logs / f"seed_{int(seed):02d}.log"),

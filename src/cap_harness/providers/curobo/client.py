@@ -415,7 +415,7 @@ class CuRoboProvider:
     @staticmethod
     def _encode_target(target: Pose | np.ndarray, embodiment: str) -> dict[str, object]:
         if isinstance(target, Pose):
-            if embodiment in ("libero", "robosuite"):
+            if embodiment in ("libero", "robocasa365", "robosuite"):
                 hand_position = target.position + (
                     quaternion_wxyz_to_matrix(target.quaternion_wxyz) @ PANDA_EEF_TO_HAND_OFFSET_M
                 )

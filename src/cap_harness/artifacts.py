@@ -654,6 +654,7 @@ class RunRecorder:
         error: object = None,
         cleanup_errors: tuple[str, ...] = (),
         success_observed_step: int | None = None,
+        episode_fingerprint: Mapping[str, object] | None = None,
     ) -> None:
         if self.finalized:
             return
@@ -698,6 +699,9 @@ class RunRecorder:
                 "environment_terminated": bool(self.terminated),
                 "environment_truncated": bool(self.truncated),
                 "success_observed_step": success_observed_step,
+                # Identifies the concrete episode (scene, fixtures, language,
+                # state hashes) this outcome was measured on.
+                "episode_fingerprint": dict(episode_fingerprint) if episode_fingerprint else None,
                 "error": error,
                 "finalization_errors": finalization_errors,
             },

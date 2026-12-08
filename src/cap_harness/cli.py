@@ -50,7 +50,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     doctor.add_argument(
         "--runtime",
-        choices=("behavior", "libero", "robosuite"),
+        choices=("behavior", "libero", "robocasa365", "robosuite"),
         help="dependency/runtime checks to perform (defaults to reset embodiment)",
     )
     doctor.add_argument(
@@ -86,7 +86,7 @@ def build_parser() -> argparse.ArgumentParser:
     doctor.add_argument("--reset-suite", help="suite for --reset (default: representative)")
     doctor.add_argument(
         "--reset-embodiment",
-        choices=("behavior", "libero", "robosuite"),
+        choices=("behavior", "libero", "robocasa365", "robosuite"),
         default="libero",
         help="simulation embodiment for --reset (default: libero)",
     )
@@ -141,7 +141,7 @@ def build_parser() -> argparse.ArgumentParser:
     run = subparsers.add_parser("run", help="execute and record one Code-as-Policy episode")
     run.add_argument(
         "--benchmark",
-        choices=("behavior", "libero-pro", "robosuite", "yam_real"),
+        choices=("behavior", "libero-pro", "robocasa365", "robosuite", "yam_real"),
         default="libero-pro",
     )
     run.add_argument("--suite", required=True)
@@ -188,7 +188,31 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "LIBERO-Pro initial-state selection: 'saved' restores saved state "
             "(seed-1) %% N; 'seeded' seeds procedural placement randomization "
-            "so every integer seed is a distinct scene"
+            "so every integer seed is a distinct scene. RoboCasa365: 'saved' pins "
+            "each (task, seed) to one persisted episode snapshot; 'seeded' resets "
+            "freshly every time (the episode content is then not reproducible, "
+            "a RoboCasa365 sampling caveat)"
+        ),
+    )
+    run.add_argument(
+        "--episode-cache",
+        type=Path,
+        default=None,
+        metavar="DIR",
+        help=(
+            "episode snapshot cache for robocasa365 --init-mode saved "
+            "(default: outputs/episode-cache/robocasa365 when unset)"
+        ),
+    )
+    run.add_argument(
+        "--split",
+        choices=("target", "pretrain"),
+        default=None,
+        help=(
+            "robocasa365 scene distribution, aligned with the official create_env: "
+            "'target' = the ten target kitchens with target object instances; "
+            "'pretrain' = the 2500 pretraining kitchens with pretrain instances; "
+            "unset keeps the historical mixed distribution (all layouts x target objects)"
         ),
     )
     run.set_defaults(handler=_run_command)
@@ -204,7 +228,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     batch.add_argument(
         "--benchmark",
-        choices=("libero-pro", "robosuite"),
+        choices=("libero-pro", "robocasa365", "robosuite"),
         default="libero-pro",
     )
     batch.add_argument("--suite", required=True)
@@ -281,6 +305,22 @@ def build_parser() -> argparse.ArgumentParser:
         choices=("saved", "seeded"),
         default="saved",
         help="initial-state selection, as `run --init-mode` (default: saved)",
+    )
+    batch.add_argument(
+        "--episode-cache",
+        type=Path,
+        default=None,
+        metavar="DIR",
+        help=(
+            "episode snapshot cache for robocasa365 --init-mode saved "
+            "(default: outputs/episode-cache/robocasa365 when unset)"
+        ),
+    )
+    batch.add_argument(
+        "--split",
+        choices=("target", "pretrain"),
+        default=None,
+        help="robocasa365 scene distribution, as `run --split`",
     )
     batch.set_defaults(handler=_run_batch_command)
     return parser
@@ -400,6 +440,8 @@ def _run_command(args: argparse.Namespace) -> int:
         camera_height=args.camera_height,
         model_trace=args.model_trace,
         init_mode=args.init_mode,
+        episode_cache_dir=args.episode_cache,
+        split=args.split,
         flat_layout=args.flat_run_dir,
         capture_videos=not args.no_videos,
         station=args.station,
@@ -454,6 +496,8 @@ def _run_batch_command(args: argparse.Namespace) -> int:
         camera_width=args.camera_width,
         camera_height=args.camera_height,
         init_mode=args.init_mode,
+        episode_cache_dir=args.episode_cache,
+        split=args.split,
         flat_layout=args.flat_run_dir,
         capture_videos=not args.no_videos,
         log_dir=args.log_dir,
