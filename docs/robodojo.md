@@ -60,57 +60,38 @@ capture; check `nvidia-smi` first, other sessions share the H100):
 
     conda run -n RoboDojo python tests/test_robodojo_smoke.py
 
-### GPU e2e status: blocked by machine-level Kit boot instability (2026-12-07)
+### GPU e2e status: BLOCKED — this host's H100 is not a supported GPU (2026-12-08)
 
-The smoke test is **not yet passing on this server**: Isaac Sim 5.1's Kit
-runtime segfaults during renderer startup. Evidence from ~19 boot attempts:
+Root cause confirmed against the official Isaac Sim 5.1 requirements
+(`docs.isaacsim.omniverse.nvidia.com/5.1.0/installation/requirements.html`):
+**"GPUs without RT Cores (A100, H100) are not supported."** This host's H100
+has no RT cores, so RoboDojo's Isaac Sim renderer cannot run here; the Kit
+boot segfaults are the symptom, not a driver defect. Evidence fits: Vulkan
+enumerates the H100 (H100 still supports Vulkan rasterization), but the RTX
+pipeline cannot initialize; the single "successful" boot (1 of ~19 attempts)
+rode a 63-frame `_wait_for_viewport` timeout to Startup Complete — no rendered
+frames even then. A driver rollback (595 → 570/580) will not add RT cores and
+is not expected to help. `robocasa365` is unaffected because MuJoCo renders
+through OpenGL/EGL rasterization, not RTX.
 
-- Crash is in `librtx.scenedb.plugin.so` / `libcarb.scenerenderer-rtx.plugin.so`
-  (startup/shutdown race), before any RoboDojo or harness code runs.
-- Reproduced with a bare `AppLauncher` (no adapter code) and with native
-  `isaacsim.SimulationApp`; same experience file and identical 285-extension
-  boot list in the one successful attempt vs the crashes.
-- Exactly 1 attempt reached the READY state (immediately after installing
-  `libglu1-mesa`). Per its Kit log it rode the 63-frame `_wait_for_viewport`
-  timeout to `Simulation App Startup Complete`, and `SimulationApp.close()`
-  exited cleanly (`crash=False`); what hung was the Python **interpreter exit**
-  (Kit leaves non-daemon threads), which is why the smoke script hard-exits
-  via `os._exit`. Every other attempt dies at boot, in
-  `_wait_for_viewport`/renderer init. Crashed runs hang writing breakpad dumps
-  to the JuiceFS conda env and must be killed.
-- Ruled out: pytest, adapter/config code, camera/video/kit flags, multiGPU,
-  stack ulimit, `user.config.json`, Kit caches, leftover GPU orphans
-  (clean-GPU attempts still crash), iray/MDL extensions.
-- Upstream `scripts/eval_policy.sh` itself retries `rc=139` (SIGSEGV) up to
-  `ROBODOJO_MAX_BASH_RETRIES=10` times — boot fragility is expected upstream,
-  though not at this failure rate.
+Unblock: run on an **RTX-class GPU with ≥16 GB VRAM** (GeForce RTX 4080/5080,
+L40/L40S, RTX A6000, RTX PRO 6000, …). The harness already ships `l40`,
+`rtx5090`, and `a6000` profiles, so no code changes are needed — only an RTX
+host; then run the acceptance commands above.
 
-Suspected cause (refined after a container library audit, 2026-12-08):
-**driver 595.91.07 (CUDA 13.2, NVIDIA Open Kernel Module — kernel side seen
-via `/proc/driver/nvidia/version`) is far newer than Isaac Sim 5.1's supported
-driver line** (~570/580). The graphics stack inside this container is already
-fully mounted: `/usr/lib64/libnvidia-glcore.so.595.91.07`,
-`libnvidia-eglcore`, EGL/GLX vendor libs, and `/etc/vulkan/icd.d/nvidia_icd.json`
-pointing at `libGLX_nvidia.so.0` — `vulkaninfo` instantiates the NVIDIA ICD and
-enumerates the H100. `NVIDIA_DRIVER_CAPABILITIES` being unset therefore looks
-benign, and the `Failed to CreateInstance in ICD 5` line is one of the five
-non-NVIDIA ICDs (intel/radeon/virtio/lavapipe) failing on headless hardware —
-normal noise, not the fault. The container sits on a vGPU layer
-(`CUDA_DEVICE_MEMORY_SHARED_CACHE=/usr/local/vgpu/...`), which is the remaining
-environmental variable for RTX rendering.
+Earlier diagnosis kept for reference: `libGLU.so.1` was genuinely missing and
+is fixed; the NVIDIA graphics stack in this container is fully mounted
+(`/usr/lib64/libnvidia-glcore*.595.91.07`, `libnvidia-eglcore`,
+`/etc/vulkan/icd.d/nvidia_icd.json` → `libGLX_nvidia.so.0`, H100 enumerated by
+Vulkan); `NVIDIA_DRIVER_CAPABILITIES` being unset is benign; `vulkaninfo`'s
+"ICD 5" failures are non-NVIDIA ICD probe noise. Additional ruled-out causes:
+pytest, adapter/config code, camera/video/kit flags, multiGPU, stack ulimit,
+`user.config.json`, Kit caches, leftover GPU orphans, iray/MDL extensions.
+Upstream `scripts/eval_policy.sh` retries `rc=139` up to 10 times — boot
+fragility is expected upstream, but not usable as a workaround on unsupported
+hardware.
 
-Ops checklist, in order of preference:
-
-1. Host driver rollback to an Isaac Sim 5.1-supported branch (570/580 series);
-   this is the primary suspect and needs host access.
-2. Under the vGPU profile, confirm RTX/Vulkan rendering support (the H100 is
-   enumerated but Kit's RTX renderer is what crashes); re-check
-   `NVIDIA_DRIVER_CAPABILITIES` only when (re)creating the container — the
-   current container already has the graphics libraries.
-3. Brute-force retries around the upstream `rc=139` wrapper (~6% boot success
-   observed here; each failed attempt costs ~2-4 min due to the dump hang).
-
-When a GPU run finally succeeds, also verify camera intrinsics under the
+When an RTX host is available, also verify camera intrinsics under the
 resolution override: `run_program` defaults to 800x512 (non-4:3) while
 RoboDojo's camera-type tables carry 4:3 apertures, and
 `get_camera_intrinsics` derives `fy = fx` from the horizontal aperture. Check
@@ -163,7 +144,9 @@ end (CPU-testable without Isaac Sim):
 Remaining:
 
 - GPU end-to-end acceptance (smoke → `doctor --reset` → `cap-harness run`)
-  waits on the machine-level Kit boot instability above.
+  waits on an RTX-class GPU host; this server's H100 is explicitly unsupported
+  by Isaac Sim 5.1 (no RT cores — see above), so no driver or container change
+  will unblock it here.
 - `cap-harness batch` worker pools share one process per generation; until Kit
   teardown is fixed, run RoboDojo seeds as separate `cap-harness run`
   invocations (each hard-exits cleanly) instead of batch workers.
