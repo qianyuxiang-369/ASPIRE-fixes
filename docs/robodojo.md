@@ -85,17 +85,28 @@ runtime segfaults during renderer startup. Evidence from ~19 boot attempts:
   `ROBODOJO_MAX_BASH_RETRIES=10` times — boot fragility is expected upstream,
   though not at this failure rate.
 
-Suspected cause: **driver 595.91.07 (CUDA 13.2) is far newer than Isaac Sim
-5.1's supported driver line** (~570/580), and the container runs on a **vGPU
-virtualization layer** (`CUDA_DEVICE_MEMORY_SHARED_CACHE=/usr/local/vgpu/...`;
-`NVIDIA_DRIVER_CAPABILITIES` is unset in the container env; `vulkaninfo`
-enumerates the H100 but logs `Failed to CreateInstance in ICD 5`). Ops
-checklist, in order of preference:
+Suspected cause (refined after a container library audit, 2026-12-08):
+**driver 595.91.07 (CUDA 13.2, NVIDIA Open Kernel Module — kernel side seen
+via `/proc/driver/nvidia/version`) is far newer than Isaac Sim 5.1's supported
+driver line** (~570/580). The graphics stack inside this container is already
+fully mounted: `/usr/lib64/libnvidia-glcore.so.595.91.07`,
+`libnvidia-eglcore`, EGL/GLX vendor libs, and `/etc/vulkan/icd.d/nvidia_icd.json`
+pointing at `libGLX_nvidia.so.0` — `vulkaninfo` instantiates the NVIDIA ICD and
+enumerates the H100. `NVIDIA_DRIVER_CAPABILITIES` being unset therefore looks
+benign, and the `Failed to CreateInstance in ICD 5` line is one of the five
+non-NVIDIA ICDs (intel/radeon/virtio/lavapipe) failing on headless hardware —
+normal noise, not the fault. The container sits on a vGPU layer
+(`CUDA_DEVICE_MEMORY_SHARED_CACHE=/usr/local/vgpu/...`), which is the remaining
+environmental variable for RTX rendering.
 
-1. Host driver rollback to an Isaac Sim 5.1-supported branch (needs ops).
-2. Confirm vGPU RTX/Vulkan support with ops: set container
-   `NVIDIA_DRIVER_CAPABILITIES=all` (or `graphics,display,compute,utility`) and
-   verify the NVIDIA Vulkan ICD loads under the vGPU profile.
+Ops checklist, in order of preference:
+
+1. Host driver rollback to an Isaac Sim 5.1-supported branch (570/580 series);
+   this is the primary suspect and needs host access.
+2. Under the vGPU profile, confirm RTX/Vulkan rendering support (the H100 is
+   enumerated but Kit's RTX renderer is what crashes); re-check
+   `NVIDIA_DRIVER_CAPABILITIES` only when (re)creating the container — the
+   current container already has the graphics libraries.
 3. Brute-force retries around the upstream `rc=139` wrapper (~6% boot success
    observed here; each failed attempt costs ~2-4 min due to the dump hang).
 
