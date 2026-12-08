@@ -1,0 +1,32 @@
+[
+  {
+    "benchmark": "robodojo",
+    "suite": "generalization",
+    "task_id": 18,
+    "task_name": "stack_bowls"
+  },
+  {
+    "benchmark": "robodojo",
+    "suite": "generalization",
+    "task_id": 12,
+    "task_name": "push_T"
+  },
+  {
+    "benchmark": "robodojo",
+    "suite": "memory",
+    "task_id": 5,
+    "task_name": "swap_blocks"
+  },
+  {
+    "benchmark": "robodojo",
+    "suite": "precision",
+    "task_id": 3,
+    "task_name": "insert_key"
+  },
+  {
+    "benchmark": "robodojo",
+    "suite": "open",
+    "task_id": 0,
+    "task_name": "align_blocks"
+  }
+]

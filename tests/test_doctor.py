@@ -230,3 +230,48 @@ def test_behavior_curobo_arch_check_compares_compiled_kernels_with_the_gpu(tmp_p
     assert good.status == "pass"
     unknown = check_behavior_curobo_arch(config, arches=set(), device_arch="sm_89")
     assert unknown.status == "pass" and "note" in unknown.details
+
+
+def test_robodojo_checks_cover_source_assets_and_eula(tmp_path, monkeypatch) -> None:
+    from cap_harness.doctor import check_robodojo_environment, check_robodojo_source
+
+    checkout = tmp_path / "third_party/RoboDojo"
+    for name in ("Robots", "Object", "Material", "Eval_Layout"):
+        (checkout / "Assets" / name).mkdir(parents=True)
+    (checkout / "Assets/ASSET_VERSION.json").write_text('{"version": "2026.12.01"}')
+    config = DoctorConfig(repository_root=tmp_path, embodiment="robodojo", unit_mode=True)
+
+    source = check_robodojo_source(config)
+    assert source.status == "pass"
+    assert source.details["asset_version"] == "2026.12.01"
+
+    monkeypatch.setenv("OMNI_KIT_ACCEPT_EULA", "YES")
+    assert check_robodojo_environment(config).status == "pass"
+    monkeypatch.delenv("OMNI_KIT_ACCEPT_EULA")
+    missing = check_robodojo_environment(config)
+    assert missing.details["problems"]
+    assert missing.status == "warn"  # optional in CPU-only unit mode
+
+
+def test_robodojo_environment_root_resolves_active_conda_env(tmp_path, monkeypatch) -> None:
+    configs = tmp_path / "configs"
+    configs.mkdir()
+    (configs / "environments.json").write_text(
+        json.dumps(
+            {
+                "schema": "cap-harness/environments/1",
+                "venv_prefix": ".venv-",
+                "simulators": {
+                    "robodojo": {"conda_env": "RoboDojo", "extras": [], "client_only": True}
+                },
+                "providers": {},
+                "required_provider_ports": [],
+                "client_dependencies": [],
+            }
+        )
+    )
+    env_dir = tmp_path / "envs/RoboDojo"
+    (env_dir / "conda-meta").mkdir(parents=True)
+    monkeypatch.setenv("CONDA_PREFIX", str(env_dir))
+    config = DoctorConfig(repository_root=tmp_path, embodiment="robodojo")
+    assert config.resolved_environment_root() == env_dir.resolve()

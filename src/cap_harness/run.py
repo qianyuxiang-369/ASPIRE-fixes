@@ -23,7 +23,7 @@ DEFAULT_MAX_STEPS = 1000
 DEFAULT_ROBOCASA365_EPISODE_CACHE = Path("outputs/episode-cache/robocasa365")
 """Pin directory for robocasa365 episodes: one snapshot per (split, task, seed)."""
 
-_CLOSE_AFTER_RECORDING = frozenset({"behavior"})
+_CLOSE_AFTER_RECORDING = frozenset({"behavior", "robodojo"})
 """Benchmarks whose simulator must outlive artifact finalization (Isaac Sim ends the process)."""
 BEHAVIOR_VIDEO_FRAME_STRIDE = 3
 
@@ -90,9 +90,17 @@ def run_program(
     allow_motion: bool = False,
 ) -> RunOutcome:
     """Run an episode, using its task horizon when max_steps is not supplied."""
-    if benchmark not in {"behavior", "libero-pro", "robocasa365", "robosuite", "yam_real"}:
+    if benchmark not in {
+        "behavior",
+        "libero-pro",
+        "robocasa365",
+        "robodojo",
+        "robosuite",
+        "yam_real",
+    }:
         raise ValueError(
-            "benchmark must be behavior, libero-pro, robocasa365, robosuite, or yam_real"
+            "benchmark must be behavior, libero-pro, robocasa365, robodojo, robosuite, "
+            "or yam_real"
         )
     if init_mode not in {"saved", "seeded"}:
         raise ValueError("init_mode must be 'saved' or 'seeded'")
@@ -143,6 +151,15 @@ def run_program(
         metadata = registry.resolve(suite, task_id)
         adapter_type = RoboCasa365Adapter
         extension_allowlist = ROBOCASA365_PUBLIC_TOOL_NAMES
+    elif benchmark == "robodojo":
+        from .registry import ROBODOJO_PUBLIC_TOOL_NAMES
+        from .robodojo.adapter import RoboDojoAdapter
+        from .robodojo.registry import RoboDojoTaskRegistry
+
+        registry = RoboDojoTaskRegistry()
+        metadata = registry.resolve(suite, task_id)
+        adapter_type = RoboDojoAdapter
+        extension_allowlist = ROBODOJO_PUBLIC_TOOL_NAMES
     else:
         from cap_harness.registry import ROBOSUITE_PUBLIC_TOOL_NAMES
         from cap_harness.robosuite.adapter import RobosuiteAdapter
@@ -156,7 +173,7 @@ def run_program(
         stated = getattr(metadata, "horizon", None)
         max_steps = int(stated) if stated else DEFAULT_MAX_STEPS
 
-    if benchmark == "behavior":
+    if benchmark in {"behavior", "robodojo"}:
         # Motion is planned in-process on the simulator's own robot model and world geometry.
         provider_capabilities: dict[str, object] = {
             "segmentation": "sam3",
@@ -329,7 +346,7 @@ def run_program(
             "sam3",
         )
         contact_graspnet = TracedProvider(ContactGraspNetProvider(), recorder, "contact_graspnet")
-        if benchmark == "behavior":
+        if benchmark in {"behavior", "robodojo"}:
             from .contracts import MotionStrategy
 
             planner = TracedProvider(adapter.planner(), recorder, "curobo")  # type: ignore[attr-defined]
@@ -340,7 +357,7 @@ def run_program(
                 ik_providers={"curobo": planner},
                 trajectory_planning_providers={"curobo": planner},
                 integrated_pose_planning_providers={"curobo-integrated": planner},
-                default_camera="head",
+                default_camera="head" if benchmark == "behavior" else "cam_head",
                 default_motion_strategy=MotionStrategy(
                     ik_solver="curobo",
                     trajectory_planner="curobo",

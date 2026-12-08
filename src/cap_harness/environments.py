@@ -214,6 +214,49 @@ def simulator_names(
     return list(topo["simulators"].keys())
 
 
+def simulator_spec(
+    name: str,
+    repo_root: Path | None = None,
+    topology: Mapping[str, object] | None = None,
+) -> dict:
+    """One simulator entry from the topology (``venv`` or ``conda_env`` owners)."""
+    topo = topology or load_topology(repo_root)
+    simulators = topo["simulators"]
+    if name not in simulators:
+        raise ValueError(f"unknown simulator {name!r}; known: {sorted(simulators)}")
+    return dict(simulators[name])
+
+
+def conda_environment_path(env_name: str) -> Path | None:
+    """Resolve a named conda environment directory without importing conda.
+
+    Precedence: the active ``CONDA_PREFIX`` (when it names the env), then
+    ``CONDA_ENVS_PATH`` roots, then the ``envs/`` directory beside ``CONDA_EXE``.
+    A candidate counts only when it carries a ``conda-meta/`` marker.
+    """
+    def resolved_marker(path: Path) -> Path | None:
+        return path.resolve() if (path / "conda-meta").is_dir() else None
+
+    prefix = os.environ.get("CONDA_PREFIX")
+    if prefix and Path(prefix).name == env_name:
+        resolved = resolved_marker(Path(prefix))
+        if resolved is not None:
+            return resolved
+    candidates: list[Path] = []
+    for root in os.environ.get("CONDA_ENVS_PATH", "").split(os.pathsep):
+        if root.strip():
+            candidates.append(Path(root) / env_name)
+    executable = os.environ.get("CONDA_EXE")
+    if executable:
+        # CONDA_EXE is <base>/bin/conda; named envs live in <base>/envs/<name>.
+        candidates.append(Path(executable).parent.parent / "envs" / env_name)
+    for candidate in candidates:
+        resolved = resolved_marker(candidate)
+        if resolved is not None:
+            return resolved
+    return None
+
+
 def required_provider_ports(
     repo_root: Path | None = None, topology: Mapping[str, object] | None = None
 ) -> tuple[int, ...]:
@@ -240,4 +283,8 @@ def configure_simulation_runtime_env(benchmark: str) -> dict[str, str]:
     if benchmark == "libero-pro" and not os.environ.get("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD"):
         os.environ["TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD"] = "1"
         applied["TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD"] = "1"
+    if benchmark == "robodojo" and not os.environ.get("OMNI_KIT_ACCEPT_EULA"):
+        # Kit blocks on stdin for the EULA when this is unset and no terminal is attached.
+        os.environ["OMNI_KIT_ACCEPT_EULA"] = "YES"
+        applied["OMNI_KIT_ACCEPT_EULA"] = "YES"
     return applied

@@ -169,7 +169,22 @@ class DoctorConfig:
         )
 
     def resolved_environment_root(self) -> Path:
-        return self.environment_root or self.repository_root / ".venv-libero"
+        if self.environment_root is not None:
+            return self.environment_root
+        if self.embodiment == "robodojo":
+            # RoboDojo ships as a conda environment (no .venv-*); resolve the
+            # named env from the topology before falling back to a symlink.
+            try:
+                spec = environments.simulator_spec("robodojo", self.repository_root)
+            except (OSError, ValueError):
+                spec = {}
+            conda_env = spec.get("conda_env")
+            if conda_env:
+                resolved = environments.conda_environment_path(str(conda_env))
+                if resolved is not None:
+                    return resolved
+            return self.repository_root / ".venv-robodojo"
+        return self.repository_root / ".venv-libero"
 
     def resolved_libero_submodule(self) -> Path:
         if self.libero_submodule is not None:
@@ -439,7 +454,9 @@ def check_egl(config: DoctorConfig) -> CheckResult:
     library = ctypes.util.find_library("EGL")
     # Isaac Sim renders through Vulkan and ignores the MuJoCo EGL switches; only the MuJoCo
     # runtimes need MUJOCO_GL/PYOPENGL_PLATFORM to be set.
-    env_ok = config.embodiment == "behavior" or (mujoco_gl == "egl" and pyopengl == "egl")
+    env_ok = config.embodiment in {"behavior", "robodojo"} or (
+        mujoco_gl == "egl" and pyopengl == "egl"
+    )
     config_ok = bool(vendor_files) and bool(library)
     return _result(
         "egl",
@@ -579,6 +596,79 @@ def check_robocasa365_source(config: DoctorConfig) -> CheckResult:
         "RoboCasa365 checkout and core kitchen assets are present",
         "RoboCasa365 checkout or kitchen assets are missing",
         {"path": str(checkout), "assets_dir": str(assets_dir)},
+    )
+
+
+ROBODOJO_DISTRIBUTIONS = ("isaacsim", "isaaclab", "nvidia-curobo", "torch")
+ROBODOJO_ASSET_DIRS = ("Robots", "Object", "Material", "Eval_Layout")
+
+
+def check_robodojo_packages(config: DoctorConfig) -> CheckResult:
+    """Check the Isaac Sim stack by distribution metadata only.
+
+    Importing ``isaacsim`` boots the Kit kernel (and prompts for the EULA when
+    stdin is not a terminal), so importlib.metadata is the safe probe.
+    """
+    versions: dict[str, Any] = {}
+    failures: dict[str, str] = {}
+    for name in ROBODOJO_DISTRIBUTIONS:
+        try:
+            versions[name] = importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError as exc:
+            failures[name] = f"{type(exc).__name__}: {exc}"
+    versions["python"] = ".".join(str(part) for part in sys.version_info[:3])
+    ok = not failures and sys.version_info[:2] == (3, 11)
+    return _result(
+        "robodojo_package_imports",
+        ok,
+        not config.unit_mode,
+        "Isaac Sim 5.1, IsaacLab, cuRobo v2 and torch distributions are installed on Python 3.11",
+        "RoboDojo runtime is incomplete (Isaac Sim wheels need Python 3.11)",
+        {"versions": versions, "failures": failures},
+    )
+
+
+def check_robodojo_source(config: DoctorConfig) -> CheckResult:
+    checkout = config.repository_root / "third_party/RoboDojo"
+    assets_dir = checkout / "Assets"
+    present = {name: (assets_dir / name).is_dir() for name in ROBODOJO_ASSET_DIRS}
+    missing = [name for name, ok in present.items() if not ok]
+    asset_version = None
+    version_file = assets_dir / "ASSET_VERSION.json"
+    if version_file.is_file():
+        try:
+            asset_version = json.loads(version_file.read_text(encoding="utf-8")).get("version")
+        except (OSError, json.JSONDecodeError):
+            asset_version = None
+    return _result(
+        "robodojo_source",
+        checkout.is_dir() and not missing,
+        True,
+        "RoboDojo checkout and verified assets are present",
+        "RoboDojo checkout or Assets (Robots/Object/Material/Eval_Layout) are missing",
+        {
+            "path": str(checkout),
+            "assets_dir": str(assets_dir),
+            "present": present,
+            "asset_version": asset_version,
+        },
+    )
+
+
+def check_robodojo_environment(config: DoctorConfig) -> CheckResult:
+    eula = os.environ.get("OMNI_KIT_ACCEPT_EULA", "")
+    problems: list[str] = []
+    if eula.strip().lower() not in {"1", "yes", "true", "y"}:
+        problems.append(
+            "OMNI_KIT_ACCEPT_EULA is not YES; headless Kit blocks on the EULA prompt"
+        )
+    return _result(
+        "robodojo_environment",
+        not problems,
+        not config.unit_mode,
+        "Omniverse Kit EULA acceptance is exported for headless runs",
+        "; ".join(problems),
+        {"OMNI_KIT_ACCEPT_EULA": eula or None, "problems": problems},
     )
 
 
@@ -871,6 +961,31 @@ def check_services(config: DoctorConfig) -> CheckResult:
     )
 
 
+def _validate_robodojo_observation(observation: Any) -> None:
+    """Six-joint dual-arm schema check (validate_observation_schema assumes 7)."""
+    from cap_harness.validation import ValidationError
+
+    cameras = getattr(observation, "cameras", None)
+    if not isinstance(cameras, Mapping) or len(cameras) < 2:
+        raise ValidationError("robodojo observation must contain at least two cameras")
+    lowered = {str(name).lower(): camera for name, camera in cameras.items()}
+    has_wrist = any("wrist" in name for name in lowered)
+    has_agent = any(
+        "head" in name or "agent" in name or "external" in name for name in lowered
+    )
+    if not has_wrist or not has_agent:
+        raise ValidationError("robodojo observation requires head and wrist cameras")
+    for name, camera in cameras.items():
+        if camera.rgb.shape[-1] != 3 or camera.depth_m.shape[:2] != camera.rgb.shape[:2]:
+            raise ValidationError(f"camera {name!r} RGB/depth shapes are inconsistent")
+        if camera.intrinsics.shape != (3, 3):
+            raise ValidationError(f"camera {name!r} intrinsics must be 3x3")
+    state = observation.robot_state
+    for arm in state.arms:
+        if state.joint_positions[arm].shape != (6,):
+            raise ValidationError(f"arm {arm!r} must expose six joints")
+
+
 def _default_reset_probe(target: ResetTarget) -> Mapping[str, Any]:
     """Reset one task through the registry without taking any action."""
     if target.embodiment == "robosuite":
@@ -919,6 +1034,29 @@ def _default_reset_probe(target: ResetTarget) -> Mapping[str, Any]:
             "seed": target.seed,
             "task_language_present": bool(language),
         }
+    if target.embodiment == "robodojo":
+        from cap_harness.robodojo.adapter import RoboDojoAdapter
+        from cap_harness.robodojo.registry import RoboDojoTaskRegistry
+
+        registry = RoboDojoTaskRegistry()
+        metadata = registry.resolve(target.suite or "stack_bowls", target.task_id)
+        adapter = RoboDojoAdapter(
+            registry=registry, camera_width=256, camera_height=256
+        )
+        try:
+            observation = adapter.reset(metadata, target.seed)
+            language = adapter.get_task_context().language
+            _validate_robodojo_observation(observation)
+        finally:
+            adapter.close()
+        return {
+            "embodiment": "robodojo",
+            "suite": metadata.suite_name,
+            "task_id": metadata.task_id,
+            "task_name": metadata.task_name,
+            "seed": target.seed,
+            "task_language_present": bool(language),
+        }
     if target.embodiment == "robocasa365":
         from cap_harness.robocasa365.adapter import RoboCasa365Adapter
         from cap_harness.robocasa365.registry import RoboCasa365TaskRegistry
@@ -943,7 +1081,10 @@ def _default_reset_probe(target: ResetTarget) -> Mapping[str, Any]:
             "task_language_present": bool(language),
         }
     if target.embodiment != "libero":
-        raise ValueError("reset embodiment must be 'behavior', 'libero', 'robocasa365', or 'robosuite'")
+        raise ValueError(
+            "reset embodiment must be 'behavior', 'libero', 'robocasa365', 'robodojo', "
+            "or 'robosuite'"
+        )
 
     from cap_harness.validation import (
         _default_adapter_factory,
@@ -1099,8 +1240,25 @@ def run_doctor(
             ),
             ("robocasa365_source", True, lambda: check_robocasa365_source(config)),
         )
+    elif config.embodiment == "robodojo":
+        embodiment_checks = (
+            (
+                "robodojo_package_imports",
+                not config.unit_mode,
+                lambda: check_robodojo_packages(config),
+            ),
+            ("robodojo_source", True, lambda: check_robodojo_source(config)),
+            (
+                "robodojo_environment",
+                not config.unit_mode,
+                lambda: check_robodojo_environment(config),
+            ),
+        )
     else:
-        raise ValueError("doctor embodiment must be 'behavior', 'libero', 'robocasa365', or 'robosuite'")
+        raise ValueError(
+            "doctor embodiment must be 'behavior', 'libero', 'robocasa365', 'robodojo', "
+            "or 'robosuite'"
+        )
     operations: tuple[tuple[str, bool, Callable[[], CheckResult]], ...] = (
         ("python", True, lambda: check_python(config)),
         ("platform", not config.unit_mode, lambda: check_platform(config)),

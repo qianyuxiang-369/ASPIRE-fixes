@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Sequence
 import json
+import os
 from pathlib import Path
 import sys
 from typing import Any
@@ -50,7 +51,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     doctor.add_argument(
         "--runtime",
-        choices=("behavior", "libero", "robocasa365", "robosuite"),
+        choices=("behavior", "libero", "robocasa365", "robodojo", "robosuite"),
         help="dependency/runtime checks to perform (defaults to reset embodiment)",
     )
     doctor.add_argument(
@@ -86,7 +87,7 @@ def build_parser() -> argparse.ArgumentParser:
     doctor.add_argument("--reset-suite", help="suite for --reset (default: representative)")
     doctor.add_argument(
         "--reset-embodiment",
-        choices=("behavior", "libero", "robocasa365", "robosuite"),
+        choices=("behavior", "libero", "robocasa365", "robodojo", "robosuite"),
         default="libero",
         help="simulation embodiment for --reset (default: libero)",
     )
@@ -141,7 +142,7 @@ def build_parser() -> argparse.ArgumentParser:
     run = subparsers.add_parser("run", help="execute and record one Code-as-Policy episode")
     run.add_argument(
         "--benchmark",
-        choices=("behavior", "libero-pro", "robocasa365", "robosuite", "yam_real"),
+        choices=("behavior", "libero-pro", "robocasa365", "robodojo", "robosuite", "yam_real"),
         default="libero-pro",
     )
     run.add_argument("--suite", required=True)
@@ -371,6 +372,12 @@ def _doctor_command(args: argparse.Namespace) -> int:
         for check in report.checks:
             print(f"{check.status.upper():7} {check.name}: {check.summary}")
         print(f"report: {args.output}", flush=True)
+    if (args.runtime or args.reset_embodiment) == "robodojo":
+        # Kit leaves non-daemon threads behind after a reset; a plain
+        # interpreter exit hangs here (validated on this host).
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(report.exit_code)
     return report.exit_code
 
 
@@ -457,7 +464,14 @@ def _run_command(args: argparse.Namespace) -> int:
         f"termination_reason={outcome.termination_reason}",
         flush=True,
     )
-    return 0 if outcome.program_ok else 1
+    exit_code = 0 if outcome.program_ok else 1
+    if args.benchmark == "robodojo":
+        # Kit leaves non-daemon threads behind; a plain interpreter exit hangs.
+        # Artifacts are finalized above, so hard-exit is safe.
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(exit_code)
+    return exit_code
 
 
 def _run_batch_command(args: argparse.Namespace) -> int:

@@ -27,6 +27,11 @@
       "extras": [],
       "client_only": true,
       "external_bootstrap": "scripts/bootstrap_robocasa.sh"
+    },
+    "robodojo": {
+      "conda_env": "RoboDojo",
+      "extras": [],
+      "client_only": true
     }
   },
   "providers": {

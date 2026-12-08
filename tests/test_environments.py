@@ -15,10 +15,17 @@ def test_topology_loads_and_is_internally_consistent() -> None:
     topo = environments.load_topology(REPO_ROOT)
     assert topo["schema"] == "cap-harness/environments/1"
 
-    # Every venv basename follows the canonical `.venv-` prefix.
+    # Local environments follow the canonical `.venv-` prefix; a simulator may
+    # instead declare a named conda environment (RoboDojo ships as conda-only).
     prefix = topo["venv_prefix"]
-    for spec in {**topo["simulators"], **topo["providers"]}.values():
-        assert spec["venv"].startswith(prefix)
+    for name, spec in {**topo["simulators"], **topo["providers"]}.items():
+        if "conda_env" in spec:
+            assert "venv" not in spec, f"{name}: declare venv or conda_env, not both"
+            assert isinstance(spec["conda_env"], str) and spec["conda_env"].strip()
+        else:
+            assert spec["venv"].startswith(prefix), name
+
+    assert topo["simulators"]["robodojo"]["conda_env"] == "RoboDojo"
 
     # Provider ports are unique and cover the required acceptance set.
     ports = [p["port"] for p in topo["providers"].values()]
@@ -239,3 +246,21 @@ def test_configure_simulation_runtime_env_mirrors_single_gpu_and_torch_flag(
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0,1")
     assert environments.configure_simulation_runtime_env("robosuite") == {}
     assert "MUJOCO_EGL_DEVICE_ID" not in environments.os.environ
+
+
+def test_conda_environment_path_resolves_named_env(monkeypatch, tmp_path: Path) -> None:
+    env_dir = tmp_path / "envs/RoboDojo"
+    (env_dir / "conda-meta").mkdir(parents=True)
+    monkeypatch.setenv("CONDA_PREFIX", str(env_dir))
+    assert environments.conda_environment_path("RoboDojo") == env_dir.resolve()
+    monkeypatch.delenv("CONDA_PREFIX")
+    monkeypatch.setenv("CONDA_ENVS_PATH", str(tmp_path / "envs"))
+    assert environments.conda_environment_path("RoboDojo") == env_dir.resolve()
+    assert environments.conda_environment_path("missing") is None
+
+
+def test_simulator_spec_exposes_conda_env_entry() -> None:
+    spec = environments.simulator_spec("robodojo", REPO_ROOT)
+    assert spec["conda_env"] == "RoboDojo"
+    with pytest.raises(ValueError):
+        environments.simulator_spec("does-not-exist", REPO_ROOT)

@@ -87,11 +87,17 @@ YAM_REAL_PUBLIC_TOOL_NAMES = frozenset(
     {"yam_real.get_task_metadata", "yam_real.get_controller_metadata"}
 )
 
+ROBODOJO_PUBLIC_TOOL_NAMES = frozenset(
+    {"robodojo.get_task_metadata", "robodojo.get_controller_metadata"}
+)
+"""Nonprivileged RoboDojo metadata extensions (no simulator state exposure)."""
+
 _APPROVED_EMBODIMENT_PREFIXES = (
     "behavior.",
     "yam_real.",
     "libero.",
     "robocasa365.",
+    "robodojo.",
     "robosuite.",
 )
 
