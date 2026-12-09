@@ -87,6 +87,7 @@ RIGHT_ARM_JOINTS = (
 )
 RIGHT_PARK_RAD = (1.212, -0.613, 1.941, 0.013, 0.217, 0.816, -0.329)
 TORSO_PITCH_MAX_RAD = math.radians(30.0)
+RIGHT_PARK_TOL_RAD = 0.02
 PICK_LIFT_MIN_M = 0.100
 REGRASP_LIFT_MIN_M = 0.075
 
@@ -158,6 +159,10 @@ class TabletopS2Adapter:
         self._rotary_ok = False
         self._rotary_evidence: dict[str, Any] | None = None
         self._sample_cursor = 0
+        # Episode-wide posture peaks (scoring inputs) and the public odometry pose.
+        self._peak_lifter_sum_rad = 0.0
+        self._peak_right_park_error_rad = 0.0
+        self._base_odom = np.zeros(3)
         self.success_diagnostics: dict[str, Any] = {}
         self.success_observed_step: int | None = None
 
@@ -197,6 +202,9 @@ class TabletopS2Adapter:
         self._rotary_latch_index = None
         self._fixed_base = bool(metadata.fixed_base)
         self._initial_disk_z = float(plant.data.body("workpiece").xpos[2])
+        self._peak_lifter_sum_rad = 0.0
+        self._peak_right_park_error_rad = 0.0
+        self._base_odom = np.zeros(3)
         if self._fixed_base:
             self._park_right_arm()
             self._initial_disk_z = float(plant.data.body("workpiece").xpos[2])
@@ -343,16 +351,12 @@ class TabletopS2Adapter:
         index = {n: i for i, n in enumerate(names)}
         q = np.array([prop["qpos"][index[n]] for n in LEFT_JOINT_NAMES], dtype=np.float64)
         qd = np.array([prop["qvel"][index[n]] for n in LEFT_JOINT_NAMES], dtype=np.float64)
-        site = plant.data.site("pneumatic_grasp_tcp")
-        eef = matrix_to_pose(
-            np.block(
-                [
-                    [site.xmat.reshape(3, 3), np.asarray(site.xpos, float).reshape(3, 1)],
-                    [np.zeros((1, 3)), np.ones((1, 1))],
-                ]
-            ),
-            frame=self.BASE_FRAME,
-        )
+        # Public TCP pose = joint-encoder forward kinematics through the calibrated
+        # model. The simulator site read stays scorer-internal (god channel).
+        qpos = np.asarray(plant.data.qpos, dtype=np.float64).copy()
+        for name, value in zip(names, prop["qpos"]):
+            qpos[plant.model.joint(name).qposadr[0]] = float(value)
+        eef = matrix_to_pose(self._kinematics.tcp_pose(qpos), frame=self.BASE_FRAME)
         jaw = float(prop["jaw_position_m"])
         return RobotState(
             joint_positions={"primary": q},
@@ -386,6 +390,21 @@ class TabletopS2Adapter:
 
     def _after_advance(self) -> None:
         plant = self._require_plant()
+        # Episode-wide measured posture peaks (torso pitch, right-arm park): the
+        # benchmark's hard limits apply to the measured state, so they are tracked at
+        # every advance, not sampled once at scoring time.
+        lifter = np.array(
+            [plant.data.qpos[plant.model.joint(n).qposadr[0]] for n in LIFTER_JOINT_NAMES]
+        )
+        self._peak_lifter_sum_rad = max(self._peak_lifter_sum_rad, abs(float(np.sum(lifter))))
+        if self._fixed_base:
+            right = np.array(
+                [plant.data.qpos[plant.model.joint(n).qposadr[0]] for n in RIGHT_ARM_JOINTS]
+            )
+            self._peak_right_park_error_rad = max(
+                self._peak_right_park_error_rad,
+                float(np.max(np.abs(right - np.asarray(RIGHT_PARK_RAD, dtype=np.float64)))),
+            )
         if self._rotary_ok:
             self._sample_cursor = len(plant.audit.poses)
             return
@@ -461,6 +480,12 @@ class TabletopS2Adapter:
         base_ok = base_move == 0.0 if fixed else True
         pick_ok = pick_lift >= PICK_LIFT_MIN_M
         regrasp_ok = regrasp_lift >= REGRASP_LIFT_MIN_M
+        # Measured posture limits (fixed-robot spec, section 2.2): torso pitch hard
+        # ceiling and the parked right arm, both checked on the episode-wide peak.
+        torso_peak_deg = math.degrees(self._peak_lifter_sum_rad)
+        right_peak = float(self._peak_right_park_error_rad)
+        torso_ok = torso_peak_deg <= math.degrees(TORSO_PITCH_MAX_RAD) + 1e-3
+        right_ok = right_peak <= RIGHT_PARK_TOL_RAD
         self.success_diagnostics = {
             "rotary": rotary_ok,
             "spindle": bool(spindle_ok),
@@ -470,14 +495,20 @@ class TabletopS2Adapter:
             "regrasp_lift_ok": regrasp_ok,
             "max_unintended_station_contact_N": contact,
             "base_move_mm": round(base_move, 4),
+            "max_lifter_pitch_deg": round(torso_peak_deg, 3),
+            "right_park_max_error_rad": round(right_peak, 5),
             "fixed_base": fixed,
             "rotary_evidence": self._rotary_evidence,
             "spindle_evidence": spindle_evidence,
             "replicate": getattr(self._plant, "replicate", None),
         }
         if fixed:
-            # Fixed-robot benchmark: all five predicates must hold (zero contact, zero base move).
-            return bool(rotary_ok and spindle_ok and pick_ok and regrasp_ok and contact_ok and base_ok)
+            # Fixed-robot benchmark: all seven predicates must hold (zero contact, zero
+            # base move, torso pitch within 30 deg, right arm parked).
+            return bool(
+                rotary_ok and spindle_ok and pick_ok and regrasp_ok and contact_ok
+                and base_ok and torso_ok and right_ok
+            )
         return bool(rotary_ok and spindle_ok)
 
     def _lift_metrics(self) -> tuple[float, float]:
@@ -688,9 +719,35 @@ class TabletopS2Adapter:
 
     # ------------------------------------------------------------------ embodiment extensions
     def get_base_pose(self) -> tuple[float, float, float]:
+        """Public base pose (x, y, yaw) in the scene frame.
+
+        Fixed-base returns the calibrated (0, 0, 0): the chassis is never driven. The
+        mobile mode integrates the commanded chassis odometry; the plant's ``base_true``
+        is scorer-internal ground truth and is never exposed here.
+        """
+        self._require_plant()
+        if self._fixed_base:
+            return 0.0, 0.0, 0.0
+        odom = np.asarray(self._base_odom, dtype=np.float64)
+        return float(odom[0]), float(odom[1]), float(odom[2])
+
+    def get_wrist_wrench(self) -> dict[str, tuple[float, ...]]:
+        """Left-wrist 6-axis F/T reading (N, N*m) from the onboard sensor rig."""
         plant = self._require_plant()
-        base = np.asarray(getattr(plant, "base_true", np.zeros(3)), dtype=np.float64)
-        return float(base[0]), float(base[1]), float(base[2])
+        prop = self._runtime[1].get_proprioception(plant)
+        return {
+            "force_N": tuple(float(v) for v in np.asarray(prop["ft_force_N"], float)),
+            "torque_Nm": tuple(float(v) for v in np.asarray(prop["ft_torque_Nm"], float)),
+            "t_s": float(prop.get("ft_sample_t", prop["t"])),
+        }
+
+    def get_torso_state(self) -> dict[str, tuple[float, ...]]:
+        """Measured lifter joints (rad) and torso pitch sum from the joint encoders."""
+        plant = self._require_plant()
+        prop = self._runtime[1].get_proprioception(plant)
+        index = {n: i for i, n in enumerate(prop["joint_names"])}
+        lifter = tuple(float(prop["qpos"][index[n]]) for n in LIFTER_JOINT_NAMES)
+        return {"lifter_rad": lifter, "pitch_sum_rad": (float(sum(lifter)),)}
 
     def _current_lifter(self) -> float:
         plant = self._require_plant()
@@ -743,7 +800,18 @@ class TabletopS2Adapter:
                     final_observation=self.get_observation(),
                     diagnostics={"base_pose": self.get_base_pose()},
                 )
-            plant.chassis_drive(dx_b, dy_b, dyaw)
+            result = plant.chassis_drive(dx_b, dy_b, dyaw)
+            # Integrate the returned odometry (the commanded increment, radians) into
+            # the public base pose; ground truth lives in the scorer-internal base_true.
+            increment = np.asarray(
+                (result or {}).get("odometry", (dx_b, dy_b, dyaw)), dtype=np.float64
+            )
+            composed = self._pose2(*self._base_odom) @ self._pose2(
+                float(increment[0]), float(increment[1]), float(increment[2])
+            )
+            self._base_odom = np.array(
+                [composed[0, 3], composed[1, 3], math.atan2(composed[1, 0], composed[0, 0])]
+            )
             steps += 1
         bx, by, byaw = self.get_base_pose()
         ok = math.hypot(float(x) - bx, float(y) - by) <= max(tolerance_m, 0.05)

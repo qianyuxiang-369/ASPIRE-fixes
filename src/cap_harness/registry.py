@@ -74,6 +74,8 @@ TABLETOP_S2_PUBLIC_TOOL_NAMES = frozenset(
         "tabletop_s2.get_base_pose",
         "tabletop_s2.get_controller_metadata",
         "tabletop_s2.get_task_metadata",
+        "tabletop_s2.get_torso_state",
+        "tabletop_s2.get_wrist_wrench",
         "tabletop_s2.look_at",
         "tabletop_s2.move_torso",
         "tabletop_s2.navigate_to_pose",

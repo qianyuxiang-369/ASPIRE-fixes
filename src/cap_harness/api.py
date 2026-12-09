@@ -1571,6 +1571,8 @@ class CapApi:
             ("get_task_metadata", "metadata"),
             ("get_controller_metadata", "metadata"),
             ("get_base_pose", "metadata"),
+            ("get_wrist_wrench", "state"),
+            ("get_torso_state", "state"),
             ("navigate_to_pose", "execution"),
             ("move_torso", "execution"),
             ("reset_torso", "execution"),

@@ -12,6 +12,8 @@ CLONE="${CAP_HARNESS_TABLETOP_S2_ROOT:-$REPO_ROOT/third_party/Fenglong_EdenSim}"
 VENV="${CAP_HARNESS_TABLETOP_S2_VENV:-$CLONE/.venv-tabletop}"
 PYTHON_BIN="${CAP_HARNESS_PYTHON:-python3.12}"
 BRANCH="${CAP_HARNESS_TABLETOP_S2_BRANCH:-codex/s2-tabletop-sim-assets}"
+# Pinned upstream commit (scene_v7 benchmark assets); verified against SHA256SUMS below.
+PINNED_SHA=1be936f11fb360b43f782a42ac27fdb87c2aa2e9
 
 command -v uv >/dev/null || { printf 'error: uv is required\n' >&2; exit 1; }
 
@@ -22,6 +24,15 @@ if [[ ! -d "$CLONE/.git" ]]; then
   }
   mkdir -p "$(dirname -- "$CLONE")"
   gh repo clone Pyromind-Dynamics/Fenglong_EdenSim "$CLONE" -- --branch "$BRANCH"
+fi
+
+# Lock the checkout to the pinned commit: the harness mount points (suites, scene,
+# evaluators) are calibrated against this exact tree.
+git -C "$CLONE" fetch --all --quiet
+git -C "$CLONE" checkout --quiet --detach "$PINNED_SHA"
+if [[ "$(git -C "$CLONE" rev-parse HEAD)" != "$PINNED_SHA" ]]; then
+  printf 'error: %s is not at the pinned commit %s\n' "$CLONE" "$PINNED_SHA" >&2
+  exit 1
 fi
 
 if [[ ! -f "$CLONE/tabletop_s2/scene/station.xml" ]]; then

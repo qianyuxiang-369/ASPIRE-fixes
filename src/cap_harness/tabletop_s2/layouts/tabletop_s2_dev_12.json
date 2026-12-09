@@ -1,0 +1,643 @@
+{
+ "name": "tabletop_s2_dev_12",
+ "description": "12 newly sampled dev layouts inside the official GPU-verified fixed-robot three-zone feasible regions (scene_v7, base=(0,0,0) locked); Plant-validated, zero overlap with fixed_robot_v7_12.json",
+ "seed": 20261210,
+ "fixed_base": true,
+ "regions_table_m": {
+  "spindle": {
+   "x": [
+    0.13,
+    0.21
+   ],
+   "y": [
+    -0.19,
+    -0.1
+   ],
+   "yaw_deg": [
+    23.0,
+    47.0
+   ],
+   "nom": [
+    0.16,
+    -0.13,
+    35.0
+   ]
+  },
+  "rotary": {
+   "x": [
+    0.26,
+    0.34
+   ],
+   "y": [
+    -0.42,
+    -0.33
+   ],
+   "yaw_deg": [
+    35.0,
+    65.0
+   ],
+   "nom": [
+    0.3,
+    -0.37,
+    50.0
+   ]
+  },
+  "workpiece": {
+   "x": [
+    0.09,
+    0.17
+   ],
+   "y": [
+    -0.41,
+    -0.31
+   ],
+   "yaw_deg": [
+    80.0,
+    170.0
+   ],
+   "nom": [
+    0.13,
+    -0.36,
+    125.0
+   ]
+  }
+ },
+ "cases": [
+  {
+   "id": 0,
+   "x_m": 0.13943,
+   "y_m": -0.39331,
+   "yaw_deg": 164.0,
+   "face": "front",
+   "light_seed": 1524411217,
+   "layout": {
+    "order": "tabletop_s2_dev",
+    "stations": {
+     "rotary": [
+      0.31905,
+      -0.40247,
+      37.81
+     ],
+     "spindle": [
+      0.13139,
+      -0.176,
+      44.77
+     ]
+    },
+    "spindle_offset_from_facing_robot_deg": -18.564,
+    "staging_mm": [
+     -4.12,
+     -3.51
+    ],
+    "background": "ribbed",
+    "lighting": "bright",
+    "appearance_seed": 189863457,
+    "photometry": {
+     "ambient": 0.2780116591176711,
+     "head_diffuse": 0.10479655303450003,
+     "key_diffuse": 0.9722258059263507,
+     "fill_diffuse": 0.37462517012215035,
+     "key_azimuth_deg": 153.6366061809646,
+     "key_elevation_deg": 49.59622511345499,
+     "key_distance_m": 1.2019010442746405,
+     "fill_azimuth_deg": 25.715345372411917,
+     "fill_elevation_deg": 68.72680146368037,
+     "tint": [
+      1.0,
+      0.999013266077925,
+      0.9415897920038299
+     ],
+     "cast_shadow": true
+    }
+   }
+  },
+  {
+   "id": 1,
+   "x_m": 0.09337,
+   "y_m": -0.37079,
+   "yaw_deg": 103.14,
+   "face": "front",
+   "light_seed": 1530537225,
+   "layout": {
+    "order": "tabletop_s2_dev",
+    "stations": {
+     "rotary": [
+      0.26083,
+      -0.35408,
+      62.05
+     ],
+     "spindle": [
+      0.1503,
+      -0.16993,
+      38.05
+     ]
+    },
+    "spindle_offset_from_facing_robot_deg": -9.674,
+    "staging_mm": [
+     -0.85,
+     -1.43
+    ],
+    "background": "ribbed",
+    "lighting": "backlit",
+    "appearance_seed": 1428292715,
+    "photometry": {
+     "ambient": 0.3031074432839047,
+     "head_diffuse": 0.22708669309241303,
+     "key_diffuse": 0.5085254080225108,
+     "fill_diffuse": 0.33408772849508417,
+     "key_azimuth_deg": 147.19613649367207,
+     "key_elevation_deg": 51.873425268322876,
+     "key_distance_m": 1.20224513105783,
+     "fill_azimuth_deg": -67.64113920015795,
+     "fill_elevation_deg": 42.485939398637655,
+     "tint": [
+      1.0,
+      0.9808428486650697,
+      0.9746373438361724
+     ],
+     "cast_shadow": true
+    }
+   }
+  },
+  {
+   "id": 2,
+   "x_m": 0.09663,
+   "y_m": -0.37153,
+   "yaw_deg": 119.54,
+   "face": "front",
+   "light_seed": 376801510,
+   "layout": {
+    "order": "tabletop_s2_dev",
+    "stations": {
+     "rotary": [
+      0.30894,
+      -0.37336,
+      39.8
+     ],
+     "spindle": [
+      0.1593,
+      -0.1151,
+      30.22
+     ]
+    },
+    "spindle_offset_from_facing_robot_deg": -2.398,
+    "staging_mm": [
+     -0.9,
+     -0.62
+    ],
+    "background": "shelves",
+    "lighting": "dim",
+    "appearance_seed": 501316853,
+    "photometry": {
+     "ambient": 0.08807135841683292,
+     "head_diffuse": 0.1458337783439083,
+     "key_diffuse": 0.5087389093335314,
+     "fill_diffuse": 0.4529604778522272,
+     "key_azimuth_deg": 122.16566060788537,
+     "key_elevation_deg": 50.72970388386838,
+     "key_distance_m": 1.5171947436388518,
+     "fill_azimuth_deg": -39.76400072516995,
+     "fill_elevation_deg": 66.63401996180599,
+     "tint": [
+      1.0,
+      0.9996245354747538,
+      0.9775131909191918
+     ],
+     "cast_shadow": true
+    }
+   }
+  },
+  {
+   "id": 3,
+   "x_m": 0.1485,
+   "y_m": -0.40782,
+   "yaw_deg": 106.05,
+   "face": "front",
+   "light_seed": 1084656151,
+   "layout": {
+    "order": "tabletop_s2_dev",
+    "stations": {
+     "rotary": [
+      0.27585,
+      -0.35071,
+      41.68
+     ],
+     "spindle": [
+      0.17546,
+      -0.18138,
+      45.05
+     ]
+    },
+    "spindle_offset_from_facing_robot_deg": -13.177,
+    "staging_mm": [
+     -1.06,
+     2.05
+    ],
+    "background": "shelves",
+    "lighting": "bright",
+    "appearance_seed": 866184520,
+    "photometry": {
+     "ambient": 0.12224343450031343,
+     "head_diffuse": 0.22642439286474683,
+     "key_diffuse": 0.4481357661605028,
+     "fill_diffuse": 0.41981677695848507,
+     "key_azimuth_deg": 132.1033676917567,
+     "key_elevation_deg": 46.400077655427644,
+     "key_distance_m": 1.2402885574658609,
+     "fill_azimuth_deg": 50.149217196801544,
+     "fill_elevation_deg": 53.673167207264484,
+     "tint": [
+      1.0,
+      0.946658909256021,
+      0.9910891056564811
+     ],
+     "cast_shadow": true
+    }
+   }
+  },
+  {
+   "id": 4,
+   "x_m": 0.09335,
+   "y_m": -0.39069,
+   "yaw_deg": 94.16,
+   "face": "front",
+   "light_seed": 1246709076,
+   "layout": {
+    "order": "tabletop_s2_dev",
+    "stations": {
+     "rotary": [
+      0.30781,
+      -0.36118,
+      40.06
+     ],
+     "spindle": [
+      0.19489,
+      -0.10975,
+      23.68
+     ]
+    },
+    "spindle_offset_from_facing_robot_deg": 8.422,
+    "staging_mm": [
+     2.14,
+     -3.78
+    ],
+    "background": "ribbed",
+    "lighting": "bright",
+    "appearance_seed": 1972628760,
+    "photometry": {
+     "ambient": 0.07586294746877992,
+     "head_diffuse": 0.15766477343130297,
+     "key_diffuse": 0.8529378018619183,
+     "fill_diffuse": 0.6691966959773317,
+     "key_azimuth_deg": 123.13735722534418,
+     "key_elevation_deg": 73.3988309261124,
+     "key_distance_m": 1.4095898440235168,
+     "fill_azimuth_deg": 117.97529178460337,
+     "fill_elevation_deg": 61.100836601821236,
+     "tint": [
+      1.0,
+      0.9855618267417602,
+      0.942374286576889
+     ],
+     "cast_shadow": true
+    }
+   }
+  },
+  {
+   "id": 5,
+   "x_m": 0.15625,
+   "y_m": -0.34126,
+   "yaw_deg": 167.6,
+   "face": "front",
+   "light_seed": 633749764,
+   "layout": {
+    "order": "tabletop_s2_dev",
+    "stations": {
+     "rotary": [
+      0.33196,
+      -0.40804,
+      58.4
+     ],
+     "spindle": [
+      0.16498,
+      -0.11903,
+      31.77
+     ]
+    },
+    "spindle_offset_from_facing_robot_deg": -3.126,
+    "staging_mm": [
+     3.7,
+     -4.8
+    ],
+    "background": "surveyed",
+    "lighting": "side",
+    "appearance_seed": 1461908091,
+    "photometry": {
+     "ambient": 0.10855988659314575,
+     "head_diffuse": 0.13917445550205257,
+     "key_diffuse": 0.8702736562627202,
+     "fill_diffuse": 0.27558666707723656,
+     "key_azimuth_deg": 83.56833290747389,
+     "key_elevation_deg": 41.099184890949076,
+     "key_distance_m": 1.2021366253001204,
+     "fill_azimuth_deg": -116.5265246776256,
+     "fill_elevation_deg": 67.37848881009255,
+     "tint": [
+      1.0,
+      0.9861750542458769,
+      0.9783754891571367
+     ],
+     "cast_shadow": true
+    }
+   }
+  },
+  {
+   "id": 6,
+   "x_m": 0.13394,
+   "y_m": -0.32296,
+   "yaw_deg": 81.71,
+   "face": "front",
+   "light_seed": 815422884,
+   "layout": {
+    "order": "tabletop_s2_dev",
+    "stations": {
+     "rotary": [
+      0.27983,
+      -0.41508,
+      51.24
+     ],
+     "spindle": [
+      0.16271,
+      -0.11242,
+      46.71
+     ]
+    },
+    "spindle_offset_from_facing_robot_deg": -18.547,
+    "staging_mm": [
+     -0.99,
+     -2.24
+    ],
+    "background": "shelves",
+    "lighting": "diffuse",
+    "appearance_seed": 2071086293,
+    "photometry": {
+     "ambient": 0.1484732139838974,
+     "head_diffuse": 0.2420716604152226,
+     "key_diffuse": 0.3731422571670046,
+     "fill_diffuse": 0.42858374298131235,
+     "key_azimuth_deg": 124.18172210365682,
+     "key_elevation_deg": 49.997968550717786,
+     "key_distance_m": 1.2671968126131965,
+     "fill_azimuth_deg": 47.63426990314355,
+     "fill_elevation_deg": 45.73462454379864,
+     "tint": [
+      1.0,
+      0.9781361901429575,
+      0.9452475204172205
+     ],
+     "cast_shadow": true
+    }
+   }
+  },
+  {
+   "id": 7,
+   "x_m": 0.12928,
+   "y_m": -0.33474,
+   "yaw_deg": 116.72,
+   "face": "front",
+   "light_seed": 110166402,
+   "layout": {
+    "order": "tabletop_s2_dev",
+    "stations": {
+     "rotary": [
+      0.32188,
+      -0.36789,
+      62.58
+     ],
+     "spindle": [
+      0.20749,
+      -0.1421,
+      44.95
+     ]
+    },
+    "spindle_offset_from_facing_robot_deg": -10.282,
+    "staging_mm": [
+     4.17,
+     3.78
+    ],
+    "background": "shelves",
+    "lighting": "dim",
+    "appearance_seed": 282764299,
+    "photometry": {
+     "ambient": 0.061669338574913954,
+     "head_diffuse": 0.11961025409174555,
+     "key_diffuse": 0.4625466940474203,
+     "fill_diffuse": 0.3533831943958646,
+     "key_azimuth_deg": 100.61489231398772,
+     "key_elevation_deg": 51.69729190721648,
+     "key_distance_m": 1.387435284638574,
+     "fill_azimuth_deg": 155.29725022231437,
+     "fill_elevation_deg": 37.749424729033336,
+     "tint": [
+      1.0,
+      0.9894060701472679,
+      0.9698061089577734
+     ],
+     "cast_shadow": true
+    }
+   }
+  },
+  {
+   "id": 8,
+   "x_m": 0.09609,
+   "y_m": -0.37126,
+   "yaw_deg": 140.5,
+   "face": "front",
+   "light_seed": 988273076,
+   "layout": {
+    "order": "tabletop_s2_dev",
+    "stations": {
+     "rotary": [
+      0.28273,
+      -0.33236,
+      58.53
+     ],
+     "spindle": [
+      0.18398,
+      -0.10635,
+      32.2
+     ]
+    },
+    "spindle_offset_from_facing_robot_deg": -1.571,
+    "staging_mm": [
+     0.05,
+     -1.01
+    ],
+    "background": "ribbed",
+    "lighting": "side",
+    "appearance_seed": 1204258168,
+    "photometry": {
+     "ambient": 0.10687181923599748,
+     "head_diffuse": 0.3571287235101723,
+     "key_diffuse": 0.36572696749416195,
+     "fill_diffuse": 0.32318924671633953,
+     "key_azimuth_deg": -89.89888000895208,
+     "key_elevation_deg": 29.363190054890744,
+     "key_distance_m": 1.436780649576375,
+     "fill_azimuth_deg": 91.46092844798648,
+     "fill_elevation_deg": 47.67587681624162,
+     "tint": [
+      1.0,
+      0.9437918479519066,
+      0.9253171351849445
+     ],
+     "cast_shadow": true
+    }
+   }
+  },
+  {
+   "id": 9,
+   "x_m": 0.14086,
+   "y_m": -0.37688,
+   "yaw_deg": 167.52,
+   "face": "front",
+   "light_seed": 664950780,
+   "layout": {
+    "order": "tabletop_s2_dev",
+    "stations": {
+     "rotary": [
+      0.30949,
+      -0.35608,
+      47.43
+     ],
+     "spindle": [
+      0.15569,
+      -0.17902,
+      41.31
+     ]
+    },
+    "spindle_offset_from_facing_robot_deg": -11.977,
+    "staging_mm": [
+     -1.79,
+     0.7
+    ],
+    "background": "surveyed",
+    "lighting": "bright",
+    "appearance_seed": 1938971748,
+    "photometry": {
+     "ambient": 0.3107934560749684,
+     "head_diffuse": 0.28145509928873247,
+     "key_diffuse": 0.34683142642074266,
+     "fill_diffuse": 0.404904584856282,
+     "key_azimuth_deg": -26.21176688565916,
+     "key_elevation_deg": 38.18733209969716,
+     "key_distance_m": 1.4828949560129558,
+     "fill_azimuth_deg": -69.21774843888572,
+     "fill_elevation_deg": 47.37660474104854,
+     "tint": [
+      1.0,
+      0.9852670219250816,
+      0.9545537671462239
+     ],
+     "cast_shadow": true
+    }
+   }
+  },
+  {
+   "id": 10,
+   "x_m": 0.11583,
+   "y_m": -0.35067,
+   "yaw_deg": 104.24,
+   "face": "front",
+   "light_seed": 6070994,
+   "layout": {
+    "order": "tabletop_s2_dev",
+    "stations": {
+     "rotary": [
+      0.26366,
+      -0.338,
+      44.82
+     ],
+     "spindle": [
+      0.13048,
+      -0.16542,
+      35.27
+     ]
+    },
+    "spindle_offset_from_facing_robot_deg": -9.503,
+    "staging_mm": [
+     -3.23,
+     -3.76
+    ],
+    "background": "ribbed",
+    "lighting": "bright",
+    "appearance_seed": 270784755,
+    "photometry": {
+     "ambient": 0.14400469781987651,
+     "head_diffuse": 0.23661836614612425,
+     "key_diffuse": 0.3994862698884685,
+     "fill_diffuse": 0.12856573648796435,
+     "key_azimuth_deg": 146.8324736446809,
+     "key_elevation_deg": 61.301180125927075,
+     "key_distance_m": 1.5009972570734744,
+     "fill_azimuth_deg": -14.690728585712577,
+     "fill_elevation_deg": 39.32658065796065,
+     "tint": [
+      1.0,
+      0.9677355598157297,
+      0.9288719523545749
+     ],
+     "cast_shadow": true
+    }
+   }
+  },
+  {
+   "id": 11,
+   "x_m": 0.10377,
+   "y_m": -0.34224,
+   "yaw_deg": 127.81,
+   "face": "front",
+   "light_seed": 1930356111,
+   "layout": {
+    "order": "tabletop_s2_dev",
+    "stations": {
+     "rotary": [
+      0.30711,
+      -0.38844,
+      51.14
+     ],
+     "spindle": [
+      0.15877,
+      -0.10462,
+      42.93
+     ]
+    },
+    "spindle_offset_from_facing_robot_deg": -15.5,
+    "staging_mm": [
+     3.24,
+     3.9
+    ],
+    "background": "ribbed",
+    "lighting": "bright",
+    "appearance_seed": 854667105,
+    "photometry": {
+     "ambient": 0.3744614853016691,
+     "head_diffuse": 0.1260092468581706,
+     "key_diffuse": 0.3771121148082083,
+     "fill_diffuse": 0.5234734443991989,
+     "key_azimuth_deg": 37.377561331486106,
+     "key_elevation_deg": 32.85764484328137,
+     "key_distance_m": 1.3190777630333812,
+     "fill_azimuth_deg": -68.379397992842,
+     "fill_elevation_deg": 55.86783897162564,
+     "tint": [
+      1.0,
+      0.9709708581390685,
+      0.9278365196460594
+     ],
+     "cast_shadow": true
+    }
+   }
+  }
+ ]
+}

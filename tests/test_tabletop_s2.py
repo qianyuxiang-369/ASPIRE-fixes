@@ -9,6 +9,7 @@ rendering are required for the adapter tests, so they are skipped when unavailab
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import sys
 from pathlib import Path
@@ -46,6 +47,8 @@ def test_registry_resolves_suites():
         "fresh100",
         "fixed_robot_v7_12",
         "fixed_robot_v7_success4",
+        "dev12",
+        "dev_smoke_4",
     )
     metadata = registry.resolve("front45_20", 0)
     assert metadata.suite_name == "front45_20"
@@ -60,6 +63,10 @@ def test_registry_resolves_suites():
     success = registry.resolve("fixed_robot_v7_success4", 0)
     assert success.fixed_base is True
     assert len(success.case["verified_run_metrics"]) > 0
+    dev = registry.resolve("dev_smoke_4", 0)
+    assert dev.fixed_base is True
+    assert dev.manifest_meta.get("fixed_base") is True
+    assert len(registry.resolve("dev12", 11).case["layout"]["stations"]) == 2
     with pytest.raises(ValueError):
         registry.resolve("front45_20", 999)
     with pytest.raises(ValueError):
@@ -127,7 +134,7 @@ def test_kinematics_freezes_non_arm_joints():
 def test_transit_checks_the_swept_payload():
     import mujoco
 
-    from examples.tabletop_s2.transit_planner import JOINTS_10, TransitPlanner
+    from cap_harness.tabletop_s2.transit_planner import JOINTS_10, TransitPlanner
 
     branches = "".join(
         f'<body pos="0 0 {-i}"><joint name="{name}" type="slide" range="-1 1"/>'
@@ -197,6 +204,97 @@ def test_check_success_pipeline_mechanical():
         assert adapter.check_success(), adapter.success_diagnostics
     finally:
         adapter.close()
+
+
+@pytest.mark.skipif(not (_MUJOCO and MINK), reason="mujoco/mink are not installed")
+def test_fixed_base_observations_are_not_privileged():
+    """Anti-leak contract: public observations carry no simulator ground truth."""
+    os.environ.setdefault("MUJOCO_GL", "egl")
+    registry = TabletopS2TaskRegistry()
+    metadata = registry.resolve("fixed_robot_v7_success4", 0)
+    adapter = TabletopS2Adapter(registry=registry, sensors="ideal", replicate=0)
+    try:
+        adapter.reset(metadata, 0)
+        # Fixed base pose is the calibrated constant, never the scorer-internal base_true.
+        assert adapter.get_base_pose() == (0.0, 0.0, 0.0)
+        # Wrist F/T and torso joints are forwarded from the onboard sensor rig.
+        wrench = adapter.get_wrist_wrench()
+        assert len(wrench["force_N"]) == 3 and len(wrench["torque_Nm"]) == 3
+        torso = adapter.get_torso_state()
+        assert len(torso["lifter_rad"]) == 3 and len(torso["pitch_sum_rad"]) == 1
+        # The public TCP pose is joint-encoder FK; with ideal sensors it reproduces the
+        # (never-read) simulator site to sub-millimetre.
+        state = adapter.get_robot_state()
+        site = adapter.native_env.data.site("pneumatic_grasp_tcp")
+        eef = state.end_effector_poses["primary"]
+        assert np.linalg.norm(np.asarray(eef.position) - np.asarray(site.xpos, float)) < 1e-3
+        # Task metadata and context expose no layout ground truth (station/workpiece poses).
+        for record in (dict(adapter.get_task_metadata()), dict(adapter.get_task_context().metadata)):
+            for forbidden in ("x_m", "y_m", "yaw_deg", "layout", "stations",
+                              "verified_run_metrics", "case"):
+                assert forbidden not in record
+        # Scoring reports the measured posture peaks (torso pitch ceiling, parked arm).
+        adapter.check_success()
+        diagnostics = adapter.success_diagnostics
+        assert diagnostics["max_lifter_pitch_deg"] <= 30.0
+        assert diagnostics["right_park_max_error_rad"] <= 0.02
+    finally:
+        adapter.close()
+
+
+def test_dev_split_is_duplicate_free():
+    """The dev split follows the official three-zone regions and duplicates nothing."""
+    import math
+
+    upstream = CLONE / "tabletop_s2" / "layouts"
+    regions = json.loads(
+        (upstream / "fixed_robot_regions_v7.json").read_text()
+    )["regions_table_m"]
+    official = json.loads((upstream / "fixed_robot_v7_12.json").read_text())["cases"]
+    dev = json.loads(
+        (ROOT / "src" / "cap_harness" / "tabletop_s2" / "layouts"
+         / "tabletop_s2_dev_12.json").read_text()
+    )
+    smoke = json.loads(
+        (ROOT / "src" / "cap_harness" / "tabletop_s2" / "layouts"
+         / "tabletop_s2_dev_smoke_4.json").read_text()
+    )
+    assert [c["id"] for c in dev["cases"]] == list(range(12))
+    assert [c["id"] for c in smoke["cases"]] == [0, 1, 2, 3]
+    assert [c["id"] for c in smoke["cases"]] == [c["id"] for c in dev["cases"][:4]]
+
+    def within(zone, x, y, yaw):
+        return (
+            zone["x"][0] <= x <= zone["x"][1]
+            and zone["y"][0] <= y <= zone["y"][1]
+            and zone["yaw_deg"][0] <= yaw <= zone["yaw_deg"][1]
+        )
+
+    positions = []
+    for case in dev["cases"]:
+        stations = case["layout"]["stations"]
+        assert within(regions["spindle"], *stations["spindle"])
+        assert within(regions["rotary"], *stations["rotary"])
+        assert within(regions["workpiece"], case["x_m"], case["y_m"], case["yaw_deg"])
+        st = {"spindle": stations["spindle"], "rotary": stations["rotary"],
+              "workpiece": (case["x_m"], case["y_m"], case["yaw_deg"])}
+        # Official min-distance constraints between the three placements.
+        assert math.hypot(*(np.subtract(st["rotary"][:2], st["spindle"][:2]))) >= 0.19
+        assert math.hypot(*(np.subtract(st["workpiece"][:2], st["rotary"][:2]))) >= 0.135
+        assert math.hypot(*(np.subtract(st["workpiece"][:2], st["spindle"][:2]))) >= 0.18
+        positions.append(st)
+    # Zero duplication against the official 12 (position AND yaw for every station).
+    for case in official:
+        stations = case["layout"]["stations"]
+        official_st = {"spindle": stations["spindle"], "rotary": stations["rotary"],
+                       "workpiece": (case["x_m"], case["y_m"], case["yaw_deg"])}
+        for mine in positions:
+            for name in official_st:
+                ox, oy, oyaw = official_st[name]
+                x, y, yaw = mine[name]
+                assert not (
+                    math.hypot(x - ox, y - oy) < 0.02 and abs(yaw - oyaw) < 5.0
+                ), f"dev station {name} duplicates official case {case['id']}"
 
 
 @pytest.mark.skipif(not (_MUJOCO and MINK), reason="mujoco/mink are not installed")

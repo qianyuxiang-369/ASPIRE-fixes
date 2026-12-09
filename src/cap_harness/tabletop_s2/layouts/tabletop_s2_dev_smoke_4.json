@@ -1,0 +1,259 @@
+{
+ "name": "tabletop_s2_dev_smoke_4",
+ "description": "Fixed 4-case smoke split (ids 0-3) of tabletop_s2_dev_12; the policy smoke budget runs only on these cases",
+ "seed": 20261210,
+ "fixed_base": true,
+ "regions_table_m": {
+  "spindle": {
+   "x": [
+    0.13,
+    0.21
+   ],
+   "y": [
+    -0.19,
+    -0.1
+   ],
+   "yaw_deg": [
+    23.0,
+    47.0
+   ],
+   "nom": [
+    0.16,
+    -0.13,
+    35.0
+   ]
+  },
+  "rotary": {
+   "x": [
+    0.26,
+    0.34
+   ],
+   "y": [
+    -0.42,
+    -0.33
+   ],
+   "yaw_deg": [
+    35.0,
+    65.0
+   ],
+   "nom": [
+    0.3,
+    -0.37,
+    50.0
+   ]
+  },
+  "workpiece": {
+   "x": [
+    0.09,
+    0.17
+   ],
+   "y": [
+    -0.41,
+    -0.31
+   ],
+   "yaw_deg": [
+    80.0,
+    170.0
+   ],
+   "nom": [
+    0.13,
+    -0.36,
+    125.0
+   ]
+  }
+ },
+ "cases": [
+  {
+   "id": 0,
+   "x_m": 0.13943,
+   "y_m": -0.39331,
+   "yaw_deg": 164.0,
+   "face": "front",
+   "light_seed": 1524411217,
+   "layout": {
+    "order": "tabletop_s2_dev",
+    "stations": {
+     "rotary": [
+      0.31905,
+      -0.40247,
+      37.81
+     ],
+     "spindle": [
+      0.13139,
+      -0.176,
+      44.77
+     ]
+    },
+    "spindle_offset_from_facing_robot_deg": -18.564,
+    "staging_mm": [
+     -4.12,
+     -3.51
+    ],
+    "background": "ribbed",
+    "lighting": "bright",
+    "appearance_seed": 189863457,
+    "photometry": {
+     "ambient": 0.2780116591176711,
+     "head_diffuse": 0.10479655303450003,
+     "key_diffuse": 0.9722258059263507,
+     "fill_diffuse": 0.37462517012215035,
+     "key_azimuth_deg": 153.6366061809646,
+     "key_elevation_deg": 49.59622511345499,
+     "key_distance_m": 1.2019010442746405,
+     "fill_azimuth_deg": 25.715345372411917,
+     "fill_elevation_deg": 68.72680146368037,
+     "tint": [
+      1.0,
+      0.999013266077925,
+      0.9415897920038299
+     ],
+     "cast_shadow": true
+    }
+   }
+  },
+  {
+   "id": 1,
+   "x_m": 0.09337,
+   "y_m": -0.37079,
+   "yaw_deg": 103.14,
+   "face": "front",
+   "light_seed": 1530537225,
+   "layout": {
+    "order": "tabletop_s2_dev",
+    "stations": {
+     "rotary": [
+      0.26083,
+      -0.35408,
+      62.05
+     ],
+     "spindle": [
+      0.1503,
+      -0.16993,
+      38.05
+     ]
+    },
+    "spindle_offset_from_facing_robot_deg": -9.674,
+    "staging_mm": [
+     -0.85,
+     -1.43
+    ],
+    "background": "ribbed",
+    "lighting": "backlit",
+    "appearance_seed": 1428292715,
+    "photometry": {
+     "ambient": 0.3031074432839047,
+     "head_diffuse": 0.22708669309241303,
+     "key_diffuse": 0.5085254080225108,
+     "fill_diffuse": 0.33408772849508417,
+     "key_azimuth_deg": 147.19613649367207,
+     "key_elevation_deg": 51.873425268322876,
+     "key_distance_m": 1.20224513105783,
+     "fill_azimuth_deg": -67.64113920015795,
+     "fill_elevation_deg": 42.485939398637655,
+     "tint": [
+      1.0,
+      0.9808428486650697,
+      0.9746373438361724
+     ],
+     "cast_shadow": true
+    }
+   }
+  },
+  {
+   "id": 2,
+   "x_m": 0.09663,
+   "y_m": -0.37153,
+   "yaw_deg": 119.54,
+   "face": "front",
+   "light_seed": 376801510,
+   "layout": {
+    "order": "tabletop_s2_dev",
+    "stations": {
+     "rotary": [
+      0.30894,
+      -0.37336,
+      39.8
+     ],
+     "spindle": [
+      0.1593,
+      -0.1151,
+      30.22
+     ]
+    },
+    "spindle_offset_from_facing_robot_deg": -2.398,
+    "staging_mm": [
+     -0.9,
+     -0.62
+    ],
+    "background": "shelves",
+    "lighting": "dim",
+    "appearance_seed": 501316853,
+    "photometry": {
+     "ambient": 0.08807135841683292,
+     "head_diffuse": 0.1458337783439083,
+     "key_diffuse": 0.5087389093335314,
+     "fill_diffuse": 0.4529604778522272,
+     "key_azimuth_deg": 122.16566060788537,
+     "key_elevation_deg": 50.72970388386838,
+     "key_distance_m": 1.5171947436388518,
+     "fill_azimuth_deg": -39.76400072516995,
+     "fill_elevation_deg": 66.63401996180599,
+     "tint": [
+      1.0,
+      0.9996245354747538,
+      0.9775131909191918
+     ],
+     "cast_shadow": true
+    }
+   }
+  },
+  {
+   "id": 3,
+   "x_m": 0.1485,
+   "y_m": -0.40782,
+   "yaw_deg": 106.05,
+   "face": "front",
+   "light_seed": 1084656151,
+   "layout": {
+    "order": "tabletop_s2_dev",
+    "stations": {
+     "rotary": [
+      0.27585,
+      -0.35071,
+      41.68
+     ],
+     "spindle": [
+      0.17546,
+      -0.18138,
+      45.05
+     ]
+    },
+    "spindle_offset_from_facing_robot_deg": -13.177,
+    "staging_mm": [
+     -1.06,
+     2.05
+    ],
+    "background": "shelves",
+    "lighting": "bright",
+    "appearance_seed": 866184520,
+    "photometry": {
+     "ambient": 0.12224343450031343,
+     "head_diffuse": 0.22642439286474683,
+     "key_diffuse": 0.4481357661605028,
+     "fill_diffuse": 0.41981677695848507,
+     "key_azimuth_deg": 132.1033676917567,
+     "key_elevation_deg": 46.400077655427644,
+     "key_distance_m": 1.2402885574658609,
+     "fill_azimuth_deg": 50.149217196801544,
+     "fill_elevation_deg": 53.673167207264484,
+     "tint": [
+      1.0,
+      0.946658909256021,
+      0.9910891056564811
+     ],
+     "cast_shadow": true
+    }
+   }
+  }
+ ]
+}
