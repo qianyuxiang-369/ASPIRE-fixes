@@ -69,6 +69,19 @@ ROBOCASA365_PUBLIC_TOOL_NAMES = frozenset(
 )
 """Nonprivileged RoboCasa365 metadata, Omron mobile base, torso, and coordinated-reach extensions."""
 
+TABLETOP_S2_PUBLIC_TOOL_NAMES = frozenset(
+    {
+        "tabletop_s2.get_base_pose",
+        "tabletop_s2.get_controller_metadata",
+        "tabletop_s2.get_task_metadata",
+        "tabletop_s2.look_at",
+        "tabletop_s2.move_torso",
+        "tabletop_s2.navigate_to_pose",
+        "tabletop_s2.reset_torso",
+    }
+)
+"""Nonprivileged S2 tabletop metadata, head look-at, chassis drive and lifter extensions."""
+
 BEHAVIOR_PUBLIC_TOOL_NAMES = frozenset(
     {
         "behavior.get_base_pose",
@@ -94,6 +107,7 @@ _APPROVED_EMBODIMENT_PREFIXES = (
     "libero.",
     "robocasa365.",
     "robosuite.",
+    "tabletop_s2.",
 )
 
 _NAME_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$")

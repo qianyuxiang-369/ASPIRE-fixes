@@ -292,6 +292,10 @@ def _task_horizon(benchmark: str, suite: str, task_id: int) -> int:
         from cap_harness.robocasa365.registry import RoboCasa365TaskRegistry
 
         stated = RoboCasa365TaskRegistry().resolve(suite, task_id).horizon
+    elif benchmark == "tabletop_s2":
+        from cap_harness.tabletop_s2.registry import TabletopS2TaskRegistry
+
+        stated = TabletopS2TaskRegistry().resolve(suite, task_id).horizon
     else:
         stated = None
     return int(stated) if stated else DEFAULT_MAX_STEPS
@@ -325,10 +329,10 @@ def run_seeds(
     Results stream to ``results_jsonl`` as they land, so an interrupted sweep
     leaves the seeds it finished on disk rather than nothing at all.
     """
-    if benchmark not in {"libero-pro", "robocasa365", "robosuite"}:
+    if benchmark not in {"libero-pro", "robocasa365", "robosuite", "tabletop_s2"}:
         raise ValueError(
-            f"run-batch does not accept {benchmark}: only libero-pro, robocasa365, and "
-            "robosuite support worker reuse. Use a fresh `cap-harness run` process for each "
+            f"run-batch does not accept {benchmark}: only libero-pro, robocasa365, robosuite, "
+            "and tabletop_s2 support worker reuse. Use a fresh `cap-harness run` process for each "
             "episode."
         )
     if init_mode not in {"saved", "seeded"}:

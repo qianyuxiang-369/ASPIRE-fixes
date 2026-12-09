@@ -15,3 +15,7 @@ validation-output/
 .behavior-appdata/
 .cache/
 .env*
+
+# local benchmark logs and policy run artifacts
+logs/
+runs/

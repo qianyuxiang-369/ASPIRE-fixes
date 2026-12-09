@@ -18,6 +18,7 @@ JOINT_DIMENSIONS: Mapping[str, int] = MappingProxyType(
         "libero": 7,
         "robocasa365": 7,
         "robosuite": 7,
+        "tabletop_s2": 7,
         "yam_real": 6,
     }
 )

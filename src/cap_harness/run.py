@@ -143,6 +143,15 @@ def run_program(
         metadata = registry.resolve(suite, task_id)
         adapter_type = RoboCasa365Adapter
         extension_allowlist = ROBOCASA365_PUBLIC_TOOL_NAMES
+    elif benchmark == "tabletop_s2":
+        from .registry import TABLETOP_S2_PUBLIC_TOOL_NAMES
+        from .tabletop_s2.adapter import TabletopS2Adapter
+        from .tabletop_s2.registry import TabletopS2TaskRegistry
+
+        registry = TabletopS2TaskRegistry()
+        metadata = registry.resolve(suite, task_id)
+        adapter_type = TabletopS2Adapter
+        extension_allowlist = TABLETOP_S2_PUBLIC_TOOL_NAMES
     else:
         from cap_harness.registry import ROBOSUITE_PUBLIC_TOOL_NAMES
         from cap_harness.robosuite.adapter import RobosuiteAdapter
@@ -169,7 +178,7 @@ def run_program(
         provider_capabilities = {
             "segmentation": "sam3",
             "grasping": ("contact-graspnet",),
-            "ik": ("mink", "curobo") if benchmark == "yam_real" else ("pyroki", "curobo"),
+            "ik": ("mink", "curobo") if benchmark in {"yam_real", "tabletop_s2"} else ("pyroki", "curobo"),
             "trajectory_planning": ("interpolation", "curobo"),
             "pose_planning": ("composed", "curobo-integrated"),
         }
@@ -375,6 +384,17 @@ def run_program(
                     ),
                     "curobo": curobo,
                 }
+            elif benchmark == "tabletop_s2":
+                from .tabletop_s2.kinematics import TabletopS2IKProvider, TabletopS2Kinematics
+
+                ik_providers = {
+                    "mink": TracedProvider(
+                        TabletopS2IKProvider(TabletopS2Kinematics(adapter.native_env.model)),
+                        recorder,
+                        "mink",
+                    ),
+                    "curobo": curobo,
+                }
             api = CapApi(
                 adapter,
                 segmentation_provider=segmentation,
@@ -385,7 +405,17 @@ def run_program(
                 default_camera=(
                     adapter.native_env.config.camera.role
                     if benchmark == "yam_real"
-                    else ("robot0_agentview_center" if benchmark == "robocasa365" else "agentview")
+                    else (
+                        "s2_head_rgbd"
+                        if benchmark == "tabletop_s2"
+                        else ("robot0_agentview_center" if benchmark == "robocasa365" else "agentview")
+                    )
+                ),
+                default_motion_strategy=(
+                    MotionStrategy(ik_solver="mink", trajectory_planner="interpolation",
+                                   pose_planner="composed")
+                    if benchmark == "tabletop_s2"
+                    else None
                 ),
                 recorder=recorder,
             )

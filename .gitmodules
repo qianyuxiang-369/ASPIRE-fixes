@@ -16,3 +16,6 @@
 [submodule "third_party/BEHAVIOR-1K"]
 	path = third_party/BEHAVIOR-1K
 	url = https://github.com/StanfordVL/BEHAVIOR-1K.git
+[submodule "third_party/Fenglong_EdenSim"]
+	path = third_party/Fenglong_EdenSim
+	url = https://github.com/Pyromind-Dynamics/Fenglong_EdenSim.git

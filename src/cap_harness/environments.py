@@ -230,7 +230,7 @@ def configure_simulation_runtime_env(benchmark: str) -> dict[str, str]:
     ``MUJOCO_EGL_DEVICE_ID``, mirror it so rendering stays on the assigned card.
     """
     applied: dict[str, str] = {}
-    if benchmark in {"libero-pro", "robosuite", "robocasa365"} and not os.environ.get(
+    if benchmark in {"libero-pro", "robosuite", "robocasa365", "tabletop_s2"} and not os.environ.get(
         "MUJOCO_EGL_DEVICE_ID"
     ):
         cuda_visible = os.environ.get("CUDA_VISIBLE_DEVICES", "").strip()

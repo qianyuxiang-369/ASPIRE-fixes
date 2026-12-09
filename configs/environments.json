@@ -27,6 +27,12 @@
       "extras": [],
       "client_only": true,
       "external_bootstrap": "scripts/bootstrap_robocasa.sh"
+    },
+    "tabletop_s2": {
+      "venv": "third_party/Fenglong_EdenSim/.venv-tabletop",
+      "extras": [],
+      "client_only": true,
+      "external_bootstrap": "scripts/bootstrap_tabletop_s2.sh"
     }
   },
   "providers": {

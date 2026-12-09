@@ -582,6 +582,34 @@ def check_robocasa365_source(config: DoctorConfig) -> CheckResult:
     )
 
 
+def check_tabletop_s2_packages(config: DoctorConfig) -> CheckResult:
+    imported, failures = _import_packages(("mujoco", "mink", "scipy"))
+    return _result(
+        "tabletop_s2_package_imports",
+        not failures,
+        not config.unit_mode,
+        "all required S2 tabletop packages import",
+        f"{len(failures)} S2 tabletop package import(s) failed",
+        {"imported": imported, "failures": failures},
+    )
+
+
+def check_tabletop_s2_source(config: DoctorConfig) -> CheckResult:
+    checkout = config.repository_root / "third_party/Fenglong_EdenSim"
+    tabletop = checkout / "tabletop_s2"
+    scene = tabletop / "scene" / "station.xml"
+    layouts = tabletop / "layouts" / "front45_20.json"
+    ok = checkout.is_dir() and scene.is_file() and layouts.is_file()
+    return _result(
+        "tabletop_s2_source",
+        ok,
+        True,
+        "Fenglong_EdenSim checkout with the S2 tabletop scene and layouts is present",
+        "Fenglong_EdenSim checkout or tabletop_s2 assets are missing",
+        {"path": str(checkout), "scene": str(scene), "layouts": str(layouts)},
+    )
+
+
 def check_robosuite_source(config: DoctorConfig) -> CheckResult:
     checkout = config.repository_root / "third_party/robosuite"
     lock = config.repository_root / "configs/dependency-lock.json"
@@ -919,6 +947,29 @@ def _default_reset_probe(target: ResetTarget) -> Mapping[str, Any]:
             "seed": target.seed,
             "task_language_present": bool(language),
         }
+    if target.embodiment == "tabletop_s2":
+        from cap_harness.tabletop_s2.adapter import TabletopS2Adapter
+        from cap_harness.tabletop_s2.registry import TabletopS2TaskRegistry
+        from cap_harness.validation import validate_observation_schema
+
+        registry = TabletopS2TaskRegistry()
+        suite_name = target.suite or "front45_20"
+        metadata = registry.resolve(suite_name, 0 if target.task_id is None else target.task_id)
+        adapter = TabletopS2Adapter(registry=registry, sensors="ideal")
+        try:
+            observation = adapter.reset(metadata, target.seed)
+            language = adapter.get_task_context().language
+            validate_observation_schema(observation)
+        finally:
+            adapter.close()
+        return {
+            "embodiment": "tabletop_s2",
+            "suite": metadata.suite_name,
+            "task_id": metadata.task_id,
+            "task_name": metadata.task_name,
+            "seed": target.seed,
+            "task_language_present": bool(language),
+        }
     if target.embodiment == "robocasa365":
         from cap_harness.robocasa365.adapter import RoboCasa365Adapter
         from cap_harness.robocasa365.registry import RoboCasa365TaskRegistry
@@ -943,7 +994,10 @@ def _default_reset_probe(target: ResetTarget) -> Mapping[str, Any]:
             "task_language_present": bool(language),
         }
     if target.embodiment != "libero":
-        raise ValueError("reset embodiment must be 'behavior', 'libero', 'robocasa365', or 'robosuite'")
+        raise ValueError(
+            "reset embodiment must be 'behavior', 'libero', 'robocasa365', 'robosuite', "
+            "or 'tabletop_s2'"
+        )
 
     from cap_harness.validation import (
         _default_adapter_factory,
@@ -1099,8 +1153,20 @@ def run_doctor(
             ),
             ("robocasa365_source", True, lambda: check_robocasa365_source(config)),
         )
+    elif config.embodiment == "tabletop_s2":
+        embodiment_checks = (
+            (
+                "tabletop_s2_package_imports",
+                not config.unit_mode,
+                lambda: check_tabletop_s2_packages(config),
+            ),
+            ("tabletop_s2_source", True, lambda: check_tabletop_s2_source(config)),
+        )
     else:
-        raise ValueError("doctor embodiment must be 'behavior', 'libero', 'robocasa365', or 'robosuite'")
+        raise ValueError(
+            "doctor embodiment must be 'behavior', 'libero', 'robocasa365', 'robosuite', "
+            "or 'tabletop_s2'"
+        )
     operations: tuple[tuple[str, bool, Callable[[], CheckResult]], ...] = (
         ("python", True, lambda: check_python(config)),
         ("platform", not config.unit_mode, lambda: check_platform(config)),
