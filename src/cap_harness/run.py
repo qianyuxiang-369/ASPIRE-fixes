@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 import os
 from pathlib import Path
 
 from .api import CapApi
-from .artifacts import RunRecorder, StepLimitReached, TracedProvider, redact
+from .artifacts import RunRecorder, StepLimitReached, TracedProvider, atomic_json, redact
 from .environments import configure_simulation_runtime_env
 from .libero.adapter import LiberoAdapter
 from .libero.registry import LiberoSuiteRegistry
@@ -90,9 +91,12 @@ def run_program(
     allow_motion: bool = False,
 ) -> RunOutcome:
     """Run an episode, using its task horizon when max_steps is not supplied."""
-    if benchmark not in {"behavior", "libero-pro", "robocasa365", "robosuite", "yam_real"}:
+    if benchmark not in {
+        "behavior", "libero-pro", "robocasa365", "robosuite", "tabletop_s2", "yam_real",
+    }:
         raise ValueError(
-            "benchmark must be behavior, libero-pro, robocasa365, robosuite, or yam_real"
+            "benchmark must be behavior, libero-pro, robocasa365, robosuite, "
+            "tabletop_s2, or yam_real"
         )
     if init_mode not in {"saved", "seeded"}:
         raise ValueError("init_mode must be 'saved' or 'seeded'")
@@ -358,6 +362,8 @@ def run_program(
                 recorder=recorder,
             )
         else:
+            from .contracts import MotionStrategy
+
             pyroki = TracedProvider(PyRokiProvider(), recorder, "pyroki")
             curobo = TracedProvider(
                 CuRoboProvider(
@@ -429,6 +435,14 @@ def run_program(
         (recorder.root / "logs/program.stdout").write_text(str(sanitized_stdout), encoding="utf-8")
         (recorder.root / "logs/program.stderr").write_text("", encoding="utf-8")
         task_success = adapter.check_success()  # type: ignore[attr-defined]
+        # Persist the benchmark's own per-stage scoring evidence (pick/lift heights,
+        # seat checks, contact peak, posture limits) next to the protocol evidence.
+        success_diagnostics = getattr(adapter, "success_diagnostics", None)
+        if success_diagnostics:
+            atomic_json(
+                recorder.root / "evaluation/success_diagnostics.json",
+                json.loads(json.dumps(success_diagnostics, default=float)),
+            )
         save_protocol_evidence(bool(task_success))
         if recorder.terminal_reason == "step_limit":
             termination_reason = "step_limit"
