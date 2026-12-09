@@ -29,6 +29,7 @@ from cap_harness.contracts import (
     TaskContext,
     Trajectory,
     TrajectorySettleMonitor,
+    TRAJECTORY_MAX_SETTLE_STEPS,
 )
 from cap_harness.errors import ApiError, ErrorCode
 from cap_harness.geometry import invert_transform, matrix_to_pose
@@ -42,6 +43,12 @@ PANDA_JOINT_NAMES = tuple(f"panda_joint{i}" for i in range(1, 8))
 TRAJECTORY_TOLERANCE_RAD = 0.01
 TRAJECTORY_START_TOLERANCE_RAD = 0.02
 TRAJECTORY_MAX_STEPS_PER_WAYPOINT = 120
+TRAJECTORY_MAX_JOINT_STEP_RAD = 0.045
+TRAJECTORY_MAX_STRIDE = 2
+TRAJECTORY_STRIDE_MIN_WAYPOINTS = 25
+TRAJECTORY_FINE_TAIL_WAYPOINTS = 6
+TRAJECTORY_SETTLE_MAX_STEPS = 120
+TRAJECTORY_SETTLE_BASE_STEPS = 12
 TORSO_MAX_STEP_M = 0.05
 """Per-tick height delta ceiling of the torso's JOINT_POSITION controller
 (input in [-1, 1] scales to +/- this many meters of joint motion per tick)."""
@@ -735,6 +742,22 @@ class RoboCasa365Adapter:
         for arm, trajectory_names in names.items():
             if tuple(trajectory_names) != tuple(state.joint_names[arm]):
                 raise ValueError(f"trajectory joint_names do not match arm {arm!r}")
+        indices, stride = self._trajectory_waypoint_indices(positions, count)
+        # Fail fast when the plan cannot fit in the remaining episode budget:
+        # executing it would burn the rest of the horizon and end truncated
+        # anyway (observed: one 284-tick move that could never complete).
+        remaining = max(0, int(self.horizon) - int(self._elapsed_steps))
+        if len(indices) > remaining:
+            return ExecutionResult(
+                ok=False,
+                steps_executed=0,
+                error=ApiError(
+                    ErrorCode.INVALID_REQUEST,
+                    "trajectory cannot fit in the remaining episode budget",
+                    details={"waypoints": len(indices), "remaining": remaining},
+                ),
+                diagnostics={"waypoints": len(indices), "remaining": remaining},
+            )
         final: Observation | None = None
         steps = 0
 
@@ -749,7 +772,7 @@ class RoboCasa365Adapter:
                 for arm, values in positions.items()
             }
 
-        for waypoint in range(count):
+        for waypoint in indices:
             result = self.step(RobotAction(commands(waypoint)))
             if not result.ok or result.observation is None:
                 return ExecutionResult(
@@ -780,12 +803,34 @@ class RoboCasa365Adapter:
             arm: float(np.max(np.abs(final.robot_state.joint_positions[arm] - values[-1])))
             for arm, values in positions.items()
         }
+        remaining_after_trajectory = max(0, int(self.horizon) - int(self._elapsed_steps))
         monitor = TrajectorySettleMonitor(
-            max(errors.values()), base_steps=TRAJECTORY_MAX_STEPS_PER_WAYPOINT
+            max(errors.values()),
+            base_steps=min(TRAJECTORY_SETTLE_BASE_STEPS, max(1, remaining_after_trajectory)),
+            max_steps=min(
+                TRAJECTORY_MAX_SETTLE_STEPS,
+                TRAJECTORY_SETTLE_MAX_STEPS,
+                max(1, remaining_after_trajectory),
+            ),
         )
         while not monitor.should_stop_for_stall():
             if max(errors.values()) <= TRAJECTORY_TOLERANCE_RAD:
                 break
+            # Never settle past the episode end: that is exactly the "burn the
+            # remaining horizon on a move that cannot finish" failure mode.
+            if self._elapsed_steps >= self.horizon:
+                return ExecutionResult(
+                    ok=False,
+                    steps_executed=steps,
+                    final_observation=final,
+                    error=ApiError(
+                        ErrorCode.TIMEOUT,
+                        "trajectory settle stopped at the episode horizon",
+                        details={"joint_error_rad": errors},
+                    ),
+                    final_errors=errors,
+                    diagnostics={"joint_error_rad": errors},
+                )
             result = self.step(RobotAction(commands(count - 1)))
             if not result.ok or result.observation is None:
                 return ExecutionResult(
@@ -894,6 +939,9 @@ class RoboCasa365Adapter:
         result: StepResult | None = None
         final: Observation | None = None
         step_index = 0
+        previous = None
+        stable = 0
+        start_measured = None
         for step_index in range(30):
             result = self.step(
                 RobotAction(
@@ -914,6 +962,28 @@ class RoboCasa365Adapter:
             final = result.observation
             if result.terminated or result.truncated:
                 break
+            # Early stop: the jaw reached the target, or it stalled in the
+            # latter half of its travel (a contact stall on the object). The
+            # old fixed 30-tick wait burned ~90 ticks per episode on open/close.
+            measured = self._measured_gripper(0)
+            if start_measured is None:
+                start_measured = measured
+            if abs(measured - numeric) <= 0.02:
+                break
+            moved = abs(measured - start_measured)
+            in_stall_zone = abs(measured - numeric) <= 0.60
+            if (
+                moved >= 0.10
+                and in_stall_zone
+                and previous is not None
+                and abs(measured - previous) <= 0.0005
+            ):
+                stable += 1
+                if stable >= 4:
+                    break
+            else:
+                stable = 0
+            previous = measured
         assert result is not None
         terminal = result.terminated or result.truncated
         return ExecutionResult(
@@ -1183,6 +1253,48 @@ class RoboCasa365Adapter:
                 ),
             )
         return self.move_torso(self._torso_home)
+
+    @staticmethod
+    def _trajectory_waypoint_indices(
+        positions: Mapping[str, np.ndarray], count: int
+    ) -> tuple[list[int], int]:
+        '''Subsample a planned trajectory for execution.
+
+        Long transits are executed every second waypoint when that keeps each
+        executed step within the per-tick joint limit; the last few waypoints
+        are tracked one by one so the final pose arrives precisely. Short
+        moves (descend / align / place) run 1:1, preserving the fine approach
+        geometry the programs depend on.
+        '''
+        if count <= 1:
+            return list(range(count)), 1
+        arrays = [
+            np.asarray(values, dtype=np.float64)
+            for values in positions.values()
+            if np.asarray(values, dtype=np.float64).ndim == 2
+        ]
+        if not arrays:
+            return list(range(count)), 1
+        max_step_delta = max(
+            (
+                float(np.max(np.abs(np.diff(array, axis=0))))
+                for array in arrays
+                if array.shape[0] > 1
+            ),
+            default=0.0,
+        )
+        stride = (
+            2
+            if count >= TRAJECTORY_STRIDE_MIN_WAYPOINTS
+            and max_step_delta * 2.0 <= TRAJECTORY_MAX_JOINT_STEP_RAD
+            else 1
+        )
+        indices = list(range(0, count, stride))
+        tail_start = max(0, count - TRAJECTORY_FINE_TAIL_WAYPOINTS)
+        indices = sorted(set([i for i in indices if i < tail_start] + list(range(tail_start, count))))
+        if indices[-1] != count - 1:
+            indices.append(count - 1)
+        return indices, stride
 
     @staticmethod
     def _terminal_error(terminated: bool, truncated: bool) -> ApiError:
