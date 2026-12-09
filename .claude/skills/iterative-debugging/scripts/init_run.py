@@ -72,6 +72,13 @@ def main() -> None:
         help="unseen-check seeds, measured once and never debugged against "
         "(default 66..70; use 126..130 for Robosuite)",
     )
+    parser.add_argument(
+        "--max-steps",
+        type=int,
+        default=None,
+        help="episode length recorded in campaign.json and injected into worker prompts; "
+        "omit to use each task's stated horizon (RoboCasa365 baseline)",
+    )
     args = parser.parse_args()
     if any(seed < 1 for seed in args.dev_seeds) or len(set(args.dev_seeds)) != len(args.dev_seeds):
         raise SystemExit("--dev-seeds must contain unique positive integers")
@@ -88,6 +95,8 @@ def main() -> None:
             f"--heldout-count must be in 1..{min(args.unseen_seeds) - 1} "
             "(held-out and unseen-check seed bands must not overlap)"
         )
+    if args.max_steps is not None and args.max_steps <= 0:
+        raise SystemExit("--max-steps must be positive")
 
     tasks_text = validate_tasks(args.tasks)
     # .astimezone() attaches the local zone to a naive now(); the rendered fields are unchanged,
@@ -102,17 +111,14 @@ def main() -> None:
         raise SystemExit(f"campaign root already exists: {run_root}")
     run_root.mkdir(parents=True)
     (run_root / "tasks.json").write_text(tasks_text)
-    (run_root / "campaign.json").write_text(
-        json.dumps(
-            {
-                "heldout_count": args.heldout_count,
-                "dev_seeds": args.dev_seeds,
-                "unseen_seeds": args.unseen_seeds,
-            },
-            indent=2,
-        )
-        + "\n"
-    )
+    campaign = {
+        "heldout_count": args.heldout_count,
+        "dev_seeds": args.dev_seeds,
+        "unseen_seeds": args.unseen_seeds,
+    }
+    if args.max_steps is not None:
+        campaign["max_steps"] = args.max_steps
+    (run_root / "campaign.json").write_text(json.dumps(campaign, indent=2) + "\n")
 
     temporary = LATEST_LINK.with_name("LATEST.tmp")
     temporary.unlink(missing_ok=True)

@@ -244,21 +244,26 @@ def main() -> int:
     out_dir = args.out_dir or run_root / "prompts"
     out_dir.mkdir(parents=True, exist_ok=True)
     common = COMMON_ADDENDA.format(cap_root=ROOT)
-    unseen_seeds = args.unseen_seeds or format_seed_range(
-        campaign_settings(run_root)["unseen_seeds"]
-    )
+    settings = campaign_settings(run_root)
+    unseen_seeds = args.unseen_seeds or format_seed_range(settings["unseen_seeds"])
 
     if args.role == "worker":
-        body = fill(
-            WORKER_TEMPLATE,
-            {
-                "BENCHMARK: <libero-pro|robosuite|robocasa365>": f"BENCHMARK: {args.benchmark}",
-                "SUITE:     <full suite name, e.g. libero_goal_swap>": f"SUITE:     {args.suite}",
-                "TASK_ID:   <integer task id>": f"TASK_ID:   {args.task_id}",
-                "GPU:       <assigned simulation GPU>": f"GPU:       {args.gpu}",
-                "RUN_ROOT:  <campaign root, e.g. outputs/runs/2026-07-09_14-32-00>": f"RUN_ROOT:  {run_root}",
-            },
-        )
+        replacements = {
+            "BENCHMARK: <libero-pro|robosuite|robocasa365>": f"BENCHMARK: {args.benchmark}",
+            "SUITE:     <full suite name, e.g. libero_goal_swap>": f"SUITE:     {args.suite}",
+            "TASK_ID:   <integer task id>": f"TASK_ID:   {args.task_id}",
+            "GPU:       <assigned simulation GPU>": f"GPU:       {args.gpu}",
+            "RUN_ROOT:  <campaign root, e.g. outputs/runs/2026-07-09_14-32-00>": f"RUN_ROOT:  {run_root}",
+        }
+        # A campaign-level max_steps pins every episode to one comparable
+        # budget (e.g. 1000). Omitted, the placeholder stays and the worker
+        # follows the benchmark's stated horizon, keeping the 500-tick
+        # RoboCasa365 baseline reproducible.
+        if settings.get("max_steps"):
+            replacements[
+                "MAX_STEPS: <campaign comparison limit; default 1000 unless explicitly configured>"
+            ] = f"MAX_STEPS: {int(settings['max_steps'])}"
+        body = fill(WORKER_TEMPLATE, replacements)
         addenda = common + WORKER_ADDENDA.format(unseen=unseen_seeds)
         out = out_dir / f"worker_{args.suite}_{args.task_id}.txt"
     else:

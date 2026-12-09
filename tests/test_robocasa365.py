@@ -317,6 +317,48 @@ def test_robocasa365_adapter_lifecycle_and_mobile_navigation() -> None:
     adapter.close()
 
 
+def test_robocasa365_episode_budget_reads_constructor_max_steps() -> None:
+    """The 1000-step comparison protocol is a constructor value, not a constant.
+
+    ``run_program`` resolves ``--max-steps`` (or the stated horizon) and passes
+    it as ``horizon``; every remaining-budget check must scale with it. This
+    pins the fail-fast path added with the execution speedups: a trajectory
+    that cannot fit in ``horizon - elapsed`` burns zero simulator ticks.
+    """
+    envs: list[_FakePandaOmronEnv] = []
+    adapter = RoboCasa365Adapter(
+        env_factory=_env_factory(envs),
+        camera_height=32,
+        camera_width=32,
+        horizon=1000,
+    )
+    adapter.reset(("atomic_seen", 8), seed=7)
+    assert adapter.horizon == 1000
+
+    state = adapter.get_robot_state()
+    start = np.array(state.joint_positions["primary"], dtype=np.float64)
+    positions = np.vstack([start + 0.001 * index for index in range(30)])
+    traj = Trajectory(
+        arm="primary",
+        joint_names=state.joint_names["primary"],
+        joint_positions=positions,
+        dt_s=adapter.control_period_s,
+        expected_start=state,
+        planner="interpolation",
+        collision_aware=False,
+        embodiment="robocasa365",
+    )
+    adapter._elapsed_steps = 990
+    result = adapter.execute_trajectory(traj)
+    assert not result.ok
+    assert result.error is not None and result.error.code == ErrorCode.INVALID_REQUEST
+    assert result.error.details["remaining"] == 10
+    assert result.error.details["waypoints"] > 10
+    assert result.steps_executed == 0
+    assert envs[0].actions == []
+    adapter.close()
+
+
 def test_robocasa365_saved_snapshot_pins_episode_across_adapters(tmp_path: Path) -> None:
     cache = tmp_path / "episodes"
     first_envs: list[_FakePandaOmronEnv] = []

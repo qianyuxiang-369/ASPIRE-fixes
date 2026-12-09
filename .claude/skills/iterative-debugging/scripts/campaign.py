@@ -71,6 +71,11 @@ def campaign_settings(run_root: Path | None) -> dict:
         "heldout_count": DEFAULT_HELDOUT_COUNT,
         "dev_seeds": DEV_SEEDS,
         "unseen_seeds": UNSEEN_SEEDS,
+        # Optional episode-length override for the whole campaign. Absent/None
+        # keeps the benchmark's own stated horizon (500 for most RoboCasa365
+        # tasks), preserving the official-budget baseline; a value here is an
+        # explicit comparison protocol (e.g. 1000 ticks).
+        "max_steps": None,
     }
     if run_root is None:
         return settings
