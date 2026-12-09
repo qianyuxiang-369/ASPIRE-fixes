@@ -46,6 +46,9 @@ List prompts in priority order — first hit wins. This table is for prompt stri
 only — if a finding needs procedure or code (candidate filtering, camera choice, occlusion
 handling), write it as a subsection instead and keep at most a pointer row here.
 
+> **Intentionally empty at a fresh start.** Do not prefill it from memory or from other
+> tasks' solutions; entries appear only after a task's own experiment validates them.
+
 | Object | Working Prompts | Benchmark/Suite/Task | Notes |
 |---|---|---|---|
 

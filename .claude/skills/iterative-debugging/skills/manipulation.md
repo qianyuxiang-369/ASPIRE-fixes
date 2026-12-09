@@ -26,14 +26,14 @@ reachable:
 ik = solve_ik(grasp_pose)
 if not ik.ok:
     raise ValueError("IK failed for grasp pose")
-move_to_joints(ik.joint_positions, tolerance=0.02, max_steps=200)
+move_to_joints(ik.joint_positions, tolerance=0.02, max_steps=max(60, HORIZON // 8))  # see grasp.md §Budgets
 ```
 
 **Z disambiguation**: When multiple objects match the same prompt, filter candidates by
 projected max Z to select the correct one by height.
 
-Add validated patterns here as you discover them — trigger condition, the working code snippet,
-and which task/seeds it fixed.
+No validated additional pattern yet — record one here when a task produces evidence
+(trigger condition → working snippet → which task/seeds it fixed).
 
 ---
 
@@ -46,20 +46,38 @@ along the arc (a sweep of small `move_to_pose` steps).
 **Critical**: Door/object rotation in the scene affects hinge computation — confirm object
 orientation from the scene keyframes before deriving hinge offsets.
 
-Add validated patterns here as you discover them — trigger condition, the working code snippet,
-and which task/seeds it fixed.
+No validated additional pattern yet — record one here when a task produces evidence
+(trigger condition → working snippet → which task/seeds it fixed).
+
+---
+
+## Button / Switch Press (single-point contact)
+
+**General approach**: localize the button/panel, approach along the panel normal, close the
+jaws to a single-point contact, then press with a small overshoot (1–2 cm past the detected
+surface) and hold 5–10 ticks before re-observing the panel. A stalled jaw or a failed
+`move_to_pose` is NOT evidence the press registered — verify by re-localizing the panel and
+comparing its observed state (or the task observation) before and after. Budget the whole
+press from the task horizon (`max(60, HORIZON // 8)` per approach move; see grasp.md §Budgets).
 
 ---
 
 ## Pushing / Sliding
 
-Add a subsection here (trigger → code → evidence) for pushing objects without grasping: contact
-approach, force direction, step size, distance control.
+**General approach**: approach the contact point along the surface normal at low speed, staging
+the last 5–10 cm in small increments; push in a straight line and stop when the observed point
+cloud of the target moves consistently with the push. Verify displacement by re-localizing the
+object, not by a stalled gripper or a failed motion result. Keep each push increment small
+(1–3 cm) and re-observe between increments; each increment costs a few ticks (a staged push
+is several move calls), so budget them against the task horizon.
 
 ---
 
 ## General Notes
 
-- Add observations about which joint (e.g. the wrist) is most useful for in-place rotation
-- Add notes on approach directions that avoid wrist limits
-- Add notes on contact detection via gripper diagnostics or motion-result failures
+- The wrist joint carries in-place rotation; rotate about the tool axis rather than re-posing
+  the whole arm when the grasp is already correct.
+- Approach from above or from the front where possible; pure lateral approaches at full
+  extension are the usual source of wrist-limit failures in staged moves.
+- Contact detection is observational: measured `gripper_positions`, point-cloud displacement,
+  and re-observed task state. A motion result's `ok` flag describes execution, not contact.

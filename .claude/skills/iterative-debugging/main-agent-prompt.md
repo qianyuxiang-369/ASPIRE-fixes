@@ -560,7 +560,7 @@ Run this yourself, in the background, on the GPU the task already owns (`$GPU` b
 Subagents never run Stage 2.
 
 ```bash
-python3 .claude/skills/iterative-debugging/scripts/run_validation.py \
+"$(dirname "$CAP_HARNESS")/python" .claude/skills/iterative-debugging/scripts/run_validation.py \
   --benchmark "$BENCHMARK" --suite "$SUITE" --task-id "$TASK_ID" --gpu "$GPU" \
   --run-root "$RUN_ROOT" \
   --program "$RUN_ROOT/$BENCHMARK/$SUITE/task_$TASK_ID/fix_code.py" \
@@ -568,6 +568,11 @@ python3 .claude/skills/iterative-debugging/scripts/run_validation.py \
   --max-steps "$MAX_STEPS" \
   --seeds $(seq 1 $HELDOUT_COUNT) --resume --workers "$VALIDATION_WORKERS"
 ```
+
+> **Interpreter matters:** run this with the benchmark venv's python (the one next to
+> `$CAP_HARNESS`), never a bare `python3`. The script imports the benchmark registry to read
+> each task's official horizon; under the wrong interpreter the lookup falls back to 1000 ticks
+> and the measurement is invalid (RoboCasa365 and robosuite now refuse to start instead).
 
 `--workers 4` runs the sweep through `cap-harness run-batch`: seeds share worker processes, but
 each still builds and closes its own environment, and each is still scored from its own

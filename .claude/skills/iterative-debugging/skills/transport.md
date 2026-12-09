@@ -33,7 +33,7 @@ IK solver so it stays on the correct branch when placing after the grasp.
 # BEFORE grasping, probe the target at decreasing heights:
 for probe_z in (target_z + 0.08, target_z + 0.06, target_z + 0.04, target_z + 0.02):
     move_to_pose(Pose((target_x, target_y, probe_z), downward, base_frame),
-                 tolerance=0.03, max_steps=200)
+                 tolerance=0.03, max_steps=max(60, HORIZON // 10))  # see grasp.md §Budgets
 go_home()
 # NOW grasp — IK is conditioned for placement
 ```
@@ -50,15 +50,17 @@ branch conditioning is not enough, request collision-aware planning explicitly:
 
 ## Safe Transit (Lateral Escape Before Lift)
 
-Add a subsection here (trigger → code → evidence) when the arm must move laterally before
-lifting to avoid sweeping through obstacles (opened drawers, adjacent objects, cabinet edges).
+No validated pattern yet. The general shape when evidence exists: small lateral escape
+(5–10 cm) at the current height before lifting, then lift vertically — record the measured
+heights and the task/seeds it fixed.
 
 ---
 
 ## Placement Approach
 
-Add a subsection here (trigger → code → evidence) for approach sequences above the target
-(hover height, descent speed, drop vs. lower) that prevent bounce, tip, or miss.
+No validated pattern yet. The general shape when evidence exists: hover above the target,
+descend in small increments, and prefer lowering over dropping unless the placement surface is
+occluded — record the measured heights and the task/seeds it fixed.
 
 ### Physics Settling After Release
 

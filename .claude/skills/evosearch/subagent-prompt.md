@@ -366,7 +366,7 @@ Use the shared immutable-manifest validation script — it resumes safely and re
 manifest per (code, settings, seeds) identity:
 
 ```bash
-nohup python3 .claude/skills/iterative-debugging/scripts/run_validation.py \
+nohup "$(dirname ".venv-libero/bin/cap-harness")/python" .claude/skills/iterative-debugging/scripts/run_validation.py \
     --benchmark $BENCHMARK --suite $SUITE --task-id $TASK_ID --gpu $GPU \
     --program $TASK_DIR/evosearch_best_code.py \
     --output-root $EVALDIR \
@@ -375,6 +375,10 @@ nohup python3 .claude/skills/iterative-debugging/scripts/run_validation.py \
     > /tmp/evosearch_s2_${TASKSHORT}.log 2>&1 &
 echo $! > /tmp/evosearch_s2_${TASKSHORT}.pid
 ```
+
+> Run the validation script with the same venv's python as `--cap-harness` (never a bare
+> `python3`): it reads the task's official horizon from the benchmark registry, and the wrong
+> interpreter silently turns that into 1000 ticks.
 
 Poll every ~5 min with a short Bash call until the final `run=` line appears:
 ```bash

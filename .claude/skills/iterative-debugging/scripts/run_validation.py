@@ -152,10 +152,17 @@ def _stated_horizon(benchmark: str, suite: str, task_id: int) -> int:
         else:
             stated = None
     except ImportError as exc:
-        # Do NOT swallow this. Run under the benchmark's own interpreter
-        # (e.g. .venv-robosuite/bin/python); under a bare `python3` the registry is
-        # not importable, the horizon silently falls back to 1000, and Stage 2 --
-        # the measurement -- may measure a task at the wrong episode length.
+        # Do NOT silently fall back for benchmarks whose registry exists: under a
+        # bare `python3` the import fails, `--max-steps` silently becomes 1000,
+        # and Stage 2 -- the measurement -- runs the wrong episode length
+        # (observed: a 500-tick task executing 598 ticks). Refuse to start.
+        if benchmark in {"robosuite", "robocasa365"}:
+            raise SystemExit(
+                f"cannot import the {benchmark} registry ({exc}). Run this script under the "
+                "benchmark venv's interpreter (e.g. `.venv-robocasa/bin/python "
+                ".claude/skills/iterative-debugging/scripts/run_validation.py ...`) so the "
+                "task's official horizon is read instead of falling back to 1000 ticks."
+            ) from exc
         print(
             f"WARNING: cannot import the {benchmark} registry ({exc}); falling back to 1000 "
             "ticks. Re-run with the benchmark venv's python if this task states a horizon.",

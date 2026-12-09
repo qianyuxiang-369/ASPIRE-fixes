@@ -12,6 +12,29 @@ description: Structural template for pick-and-place programs. Covers the standar
 > Grasp* below; tables are only for one-line thresholds.
 > Programs cannot import modules — all helpers below are pure Python over public contracts.
 
+## Budgets scale with the task's stated horizon
+
+Never hardcode the old LIBERO-era fixed budgets (the retired 250 + 250 split assumed a
+1000-tick episode). Read the task's official horizon from your assignment and spend
+proportions of it, so a 300-tick navigation-style task and a 700-tick door task both run to
+their own scale:
+
+```python
+try:
+    # RoboCasa365 exposes the task's stated horizon here; on other benchmarks use
+    # the horizon stated in your assignment (1000 is a fallback, not a rule).
+    HORIZON = int(robocasa365.get_task_metadata().get("horizon") or 1000)
+except Exception:
+    HORIZON = 1000
+APPROACH_STEPS = max(60, HORIZON // 8)
+LIFT_STEPS = max(40, HORIZON // 10)
+TRANSPORT_STEPS = max(60, HORIZON // 6)
+RELEASE_STEPS = max(40, HORIZON // 10)
+```
+
+Measure what a move actually costs before shrinking these; the point is that no budget is a
+fixed number copied from a different benchmark's episode length.
+
 ---
 
 ## Standard Pick-and-Place Template
@@ -58,11 +81,15 @@ pre_grasp = Pose(
     grasp_pose.quaternion_wxyz,
     grasp_pose.frame,
 )
-if not move_to_pose(pre_grasp, tolerance=0.02, max_steps=250).ok:
+if not move_to_pose(pre_grasp, tolerance=0.02, max_steps=APPROACH_STEPS).ok:
     raise ValueError("pre-grasp approach failed")
-if not move_to_pose(grasp_pose, tolerance=0.015, max_steps=250).ok:
+if not move_to_pose(grasp_pose, tolerance=0.015, max_steps=APPROACH_STEPS).ok:
     raise ValueError("grasp approach failed")
 close_gripper()
+# close_gripper().ok only means the command was accepted -- a jaw that stalls on
+# contact can still be holding nothing. Read the measured jaw value (normalized
+# 0=closed .. 1=open) and rely on the lift test below, not on the return flag.
+jaw_after_close = get_robot_state().gripper_positions["primary"]
 
 # --- Lift, then VERIFY the object actually moved with the gripper ---
 before_z = quantile((point[2] for point in picked.point_cloud.points), 0.5)
@@ -71,7 +98,7 @@ lift = Pose(
     grasp_pose.quaternion_wxyz,
     grasp_pose.frame,
 )
-move_to_pose(lift, tolerance=0.02, max_steps=250)
+move_to_pose(lift, tolerance=0.02, max_steps=LIFT_STEPS)
 
 after = localize_object("<object prompt>", camera_name="agentview", target_frame=base_frame)
 grasp_verified = (
@@ -94,7 +121,7 @@ above_target = Pose(
     grasp_pose.quaternion_wxyz,
     base_frame,
 )
-move_to_pose(above_target, tolerance=0.02, max_steps=300)
+move_to_pose(above_target, tolerance=0.02, max_steps=TRANSPORT_STEPS)
 
 # --- Place ---
 release = Pose(
@@ -102,7 +129,7 @@ release = Pose(
     grasp_pose.quaternion_wxyz,
     base_frame,
 )
-move_to_pose(release, tolerance=0.02, max_steps=250)
+move_to_pose(release, tolerance=0.02, max_steps=RELEASE_STEPS)
 open_gripper()
 
 result = report
@@ -131,16 +158,23 @@ and avoid abrupt transport.
 
 ## Key Conventions
 
-**Grasp with `close_gripper()`, never `set_gripper(0.0)`** — they are not equivalent. `close_gripper()` accepts a *contact stall* as success: the jaw stops on the object, the call returns `ok=True`, and the harness records the commanded gripper as closed.
+**Grasp with `close_gripper()`, never `set_gripper(0.0)`** — they are not equivalent.
+`close_gripper()` tolerates a *contact stall*: the jaw stops on resistance and the call returns
+`ok=True`. That flag only means the close command was accepted — **it does not mean the object
+is held**. A stall against the table, the air, or a single fingertip can still hold nothing.
+Verify with the measured jaw value (`get_robot_state().gripper_positions["primary"]`, normalized
+0=closed .. 1=open) *and* the post-lift re-localization pattern above; only the combination is
+evidence of a grasp.
 
 ```python
-close_gripper()                      # correct: contact stall counts as closed
+close_gripper()                      # accepted command; contact stall tolerated
+jaw = get_robot_state().gripper_positions["primary"]   # measured, not commanded
 # set_gripper(0.0)                   # WRONG when grasping: times out, leaves stale open command
 lift = move_to_pose(above_pose)      # keeps commanding closed, object is retained
 ```
 
-**Never infer grasp success from a completed call** — `close_gripper()` returning does not mean
-the object is held. Verify with the post-lift re-localization pattern above.
+**Never infer grasp success from a completed call** — verify with the measured jaw and the
+post-lift re-localization; an `ok=True` return is execution evidence, not grasp evidence.
 
 **Motion result guard** — every `move_to_pose` / `move_to_joints` / `plan_motion` returns a typed
 result; check `.ok` before depending on the motion. Requested unavailable backends return typed

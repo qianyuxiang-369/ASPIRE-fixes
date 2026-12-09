@@ -77,9 +77,28 @@ EXECUTED_COMMAND = re.compile(
 Content exemptions (backticks, list dashes, allowed-root mentions) must never
 apply to these: a crafted command carrying a stray backtick or an allowed-root
 string is still a read command, and exempting it is a bypass."""
+PYTHON_EXEC = re.compile(r"python[0-9.]*\s+(?:[^\s;&|]+\s+)*-[A-Za-z]*c\b")
+"""Inline Python execution: `-c` with any leading flags/option values
+(`python3 -u -c`, `python3 -B -W ignore -c`, `python3 -uc`)."""
+PYTHON_MODULE_EXEC = re.compile(r"python[0-9.]*[^|;&]*\s-m\s+(?:robocasa|robosuite)\b")
+"""`python -m robocasa...` imports benchmark code as a module."""
+BODY_SOURCE_IMPORT = re.compile(r"^\s*(?:import\s+(?:robocasa|robosuite)|from\s+(?:robocasa|robosuite))\b")
+"""Inside an executed heredoc script, only a statement-position import is
+execution; a grep pattern or comment quoting the same words is not."""
+HEREDOC_EXEC = re.compile(
+    r"python[0-9.]*(?:\s+-[A-Za-z]*)*\s*<<-?\s*[\x27\x22]?([A-Za-z_][A-Za-z0-9_]*)"
+)
+"""`python3 - <<'PY'` executes a multi-line stdin script; the import lines
+inside the block are execution, not content."""
 PYTHON_TRACEBACK = re.compile(r'^\s*(?:File "|Traceback \(|Message: |AttributeError:|ModuleNotFoundError:)')
 """Crash-dump echo from the worker's own run logs: teardown tracebacks name
 third_party frames but are output of a dying process, not a source read."""
+GREP_N_OUTPUT = re.compile(r"^\s*\d+:")
+"""grep -n output prefix: `<line number>:<content>`. The content was audited at
+its original line; flagging the echo double-counts it and turns a worker's own
+self-audit greps into violations."""
+PATH_ONLY_OUTPUT = re.compile(r"^\s*\.{0,2}/?(?:[A-Za-z0-9_.\-]+/)*third_party/[A-Za-z0-9_.\-/]+\s*$")
+"""A bare path line from a find/grep listing — output, not a read command."""
 ALLOWED_ROOT = re.compile(r"src/cap_harness/|\.claude/skills/|/docs/|/examples/|/tests/|outputs/runs/")
 """An allowed-root path anywhere on the line. Harness content echoes quote the
 allowed file being read (`src/cap_harness/...registry.py:200: from robocasa...`),
@@ -105,6 +124,9 @@ def audit(log_path: str) -> tuple[list[str], list[str]]:
         # Crash-dump frames from the worker's own run logs.
         if PYTHON_TRACEBACK.search(line):
             continue
+        # grep -n echo of a line already audited at its original position.
+        if GREP_N_OUTPUT.match(line):
+            continue
         # Grep/read output lines from ALLOWED files (harness source, docs,
         # examples, tests) can legitimately contain third_party strings as file
         # CONTENT — e.g. doctor.py's own checkout-path constant. The prefix is the
@@ -123,19 +145,53 @@ def audit(log_path: str) -> tuple[list[str], list[str]]:
             continue
         if READ_COMMAND.search(line) or IMPORT_OR_REFLECTION.search(line):
             violations.append(f"{log_path}:{number}: {line.strip()[:200]}")
-        else:
-            # A bare import/reflection probe with no path on the line is a
-            # violation too: it reads benchmark code without naming a file.
+        elif not PATH_ONLY_OUTPUT.match(line):
+            # Path mentions still matter (a Read-tool call names the file), but a
+            # bare listing line from find/grep is output, not a read.
             mentions.append(f"{log_path}:{number}: {line.strip()[:200]}")
-    # Import/reflection probes that never name a path at all. The same content
-    # exemptions apply — but never to an executed command, which cannot buy a
-    # backtick or an allowed-root mention to escape.
+    # Import/reflection probes: only an executed python command can import the
+    # benchmark. Bare content lines are output, and a grep whose PATTERN quotes
+    # "from robocasa" is a worker auditing its own files, not a read.
     for number, line in enumerate(lines, start=1):
         if SIMULATOR_NOISE.search(line) or PYTHON_TRACEBACK.search(line):
             continue
         if not EXECUTED_COMMAND.search(line):
-            if DOCUMENTATION_CONTENT.search(line) or ALLOWED_ROOT.search(line):
-                continue
+            continue
+        heredoc = HEREDOC_EXEC.search(line)
+        if heredoc:
+            # Scan the stdin script body for benchmark imports.
+            delimiter = heredoc.group(1)
+            end = len(lines)
+            for j in range(number, min(number + 300, len(lines))):  # next line, bounded
+                body = lines[j]
+                if body.strip() == delimiter:
+                    end = j
+                    break
+                if body.startswith("/bin/bash -lc") or body.strip() == "exec":
+                    end = j
+                    break
+                if (
+                    SIMULATOR_NOISE.search(body)
+                    or PYTHON_TRACEBACK.search(body)
+                    or GREP_N_OUTPUT.match(body)
+                    or ALLOWED_GREP_PREFIX.search(body)
+                    or ALLOWED_ROOT.search(body)
+                    or JSON_CONTENT.search(body)
+                    or PATH_ONLY_OUTPUT.match(body)
+                    or DOCUMENTATION_CONTENT.search(body)
+                ):
+                    continue
+                if BODY_SOURCE_IMPORT.match(body):
+                    violations.append(
+                        f"{log_path}:{j + 1}: {body.strip()[:200]}  [heredoc script]"
+                    )
+            del end
+            continue
+        if PYTHON_MODULE_EXEC.search(line):
+            violations.append(f"{log_path}:{number}: {line.strip()[:200]}  [python -m]")
+            continue
+        if not PYTHON_EXEC.search(line):
+            continue
         if SOURCE_PATH.search(line) is None and IMPORT_OR_REFLECTION.search(line):
             violations.append(f"{log_path}:{number}: {line.strip()[:200]}")
     return violations, mentions
