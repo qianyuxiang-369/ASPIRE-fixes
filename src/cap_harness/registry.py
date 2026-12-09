@@ -58,6 +58,7 @@ ROBOSUITE_PUBLIC_TOOL_NAMES = frozenset(
 
 ROBOCASA365_PUBLIC_TOOL_NAMES = frozenset(
     {
+        "robocasa365.approach_to_reach",
         "robocasa365.get_base_pose",
         "robocasa365.get_controller_metadata",
         "robocasa365.get_task_metadata",
@@ -66,7 +67,7 @@ ROBOCASA365_PUBLIC_TOOL_NAMES = frozenset(
         "robocasa365.reset_torso",
     }
 )
-"""Nonprivileged RoboCasa365 metadata, Omron mobile base, and torso extensions."""
+"""Nonprivileged RoboCasa365 metadata, Omron mobile base, torso, and coordinated-reach extensions."""
 
 BEHAVIOR_PUBLIC_TOOL_NAMES = frozenset(
     {

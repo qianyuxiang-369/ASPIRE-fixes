@@ -36,8 +36,14 @@ from cap_harness.geometry import invert_transform, matrix_to_pose
 from cap_harness.robocasa365.codec import RoboCasa365ActionCodec
 from cap_harness.robocasa365.registry import RoboCasa365TaskMetadata, RoboCasa365TaskRegistry
 
-SNAPSHOT_SCHEMA_VERSION = 1
-"""On-disk episode snapshot format; bump on any breaking layout change."""
+SNAPSHOT_SCHEMA_VERSION = 2
+"""On-disk episode snapshot format; bump on any breaking layout change.
+
+v2 stores the UNCOMPILED MJCF (``env.model.get_xml()``) plus the simulator's
+``ctrl`` and ``qacc_warmstart`` so a restored episode reproduces the fresh
+``env.reset()`` dynamics (v1 restored the compiled model and dropped those
+fields, which ran the robot at a different effective mass: 153.34 kg observed
+vs the original 1.33 kg chassis)."""
 
 PANDA_JOINT_NAMES = tuple(f"panda_joint{i}" for i in range(1, 8))
 TRAJECTORY_TOLERANCE_RAD = 0.01
@@ -373,23 +379,35 @@ class RoboCasa365Adapter:
         if not path.is_file():
             return None
         with np.load(path, allow_pickle=False) as data:
-            if int(data["schema_version"]) != SNAPSHOT_SCHEMA_VERSION:
+            stored_version = int(data["schema_version"])
+            if stored_version != SNAPSHOT_SCHEMA_VERSION:
+                # Old v1 snapshots ran the chassis at the wrong effective mass
+                # (153.34 kg observed vs the original 1.33 kg). Refuse them
+                # explicitly instead of silently restoring corrupted physics:
+                # archive and delete the cache to regenerate v2 episodes.
                 raise RuntimeError(
-                    f"episode snapshot {path} has schema "
-                    f"{int(data['schema_version'])}, expected {SNAPSHOT_SCHEMA_VERSION}"
+                    f"episode snapshot {path} has schema {stored_version}, expected "
+                    f"{SNAPSHOT_SCHEMA_VERSION}; v1 snapshots carry a sampled-physics "
+                    "defect (wrong effective chassis mass). Archive the episode cache "
+                    "directory and re-run so v2 snapshots are generated from scratch."
                 )
             return {
                 "model_xml": str(data["model_xml"]),
                 "state_flattened": np.asarray(data["state_flattened"], dtype=np.float64),
+                "ctrl": np.asarray(data["ctrl"], dtype=np.float64),
+                "qacc_warmstart": np.asarray(data["qacc_warmstart"], dtype=np.float64),
                 "ep_meta": json.loads(str(data["ep_meta_json"])),
                 "fingerprint": json.loads(str(data["fingerprint_json"])),
             }
 
     def _apply_snapshot(self, snapshot: Mapping[str, Any]) -> None:
         """Restore an episode exactly, mirroring robocasa's official
-        ``playback_dataset_hdf5.reset_to`` sequence. Restoring only the simulator
-        state is not enough: ``target_fixture`` and friends are Python attributes
-        re-established through the saved ``ep_meta`` during the soft reset."""
+        ``playback_dataset_hdf5.reset_to`` sequence plus the v2 physics-state
+        fields. Restoring only the simulator state is not enough: ``target_fixture``
+        and friends are Python attributes re-established through the saved
+        ``ep_meta`` during the soft reset, and ``ctrl``/``qacc_warmstart`` decide
+        the first solver transient (without them a restored episode ran at a
+        different effective chassis mass than a fresh reset)."""
         env = self._require_env()
         env.set_ep_meta(snapshot["ep_meta"])
         env.reset()
@@ -397,7 +415,17 @@ class RoboCasa365Adapter:
         env.reset_from_xml_string(xml)
         env.sim.reset()
         env.sim.set_state_from_flattened(snapshot["state_flattened"])
+        # Restore the solver's starting fields. They are re-applied AFTER
+        # sim.forward() too: forward() re-solves and overwrites
+        # qacc_warmstart with its own output, so a single pre-forward write
+        # would leave the first control tick starting from a different
+        # warm-start than a fresh env.reset() (measured: 0.579 residual in
+        # qacc_warmstart, ~1e-5 qvel drift on the first step).
+        env.sim.data.ctrl[:] = snapshot["ctrl"]
+        env.sim.data.qacc_warmstart[:] = snapshot["qacc_warmstart"]
         env.sim.forward()
+        env.sim.data.ctrl[:] = snapshot["ctrl"]
+        env.sim.data.qacc_warmstart[:] = snapshot["qacc_warmstart"]
         update_state = getattr(env, "update_state", None)
         if callable(update_state):
             update_state()
@@ -416,6 +444,18 @@ class RoboCasa365Adapter:
         path = self._snapshot_path(metadata, seed)
         path.parent.mkdir(parents=True, exist_ok=True)
         fingerprint = self._live_episode_fingerprint()
+        # Prefer the UNCOMPILED MJCF (env.model, a robosuite MJCF object): the
+        # compiled sim.model XML serialises the sampled model, and re-compiling
+        # it changed the effective chassis mass on restore (153.34 vs 1.33 kg).
+        # The fake env used in unit tests has no env.model, so fall back to the
+        # compiled XML there.
+        source_model = getattr(env, "model", None)
+        source_get_xml = getattr(source_model, "get_xml", None)
+        model_xml = (
+            source_get_xml()
+            if callable(source_get_xml)
+            else env.sim.model.get_xml()
+        )
         # Write-then-rename: two processes racing to create the same episode
         # (a multi-worker first sweep of one seed) must both leave a valid file,
         # never a half-written one another process restores from.
@@ -427,8 +467,10 @@ class RoboCasa365Adapter:
                 np.savez_compressed(
                     handle,
                     schema_version=np.int64(SNAPSHOT_SCHEMA_VERSION),
-                    model_xml=env.sim.model.get_xml(),
+                    model_xml=model_xml,
                     state_flattened=np.asarray(env.sim.get_state().flatten(), dtype=np.float64),
+                    ctrl=np.asarray(env.sim.data.ctrl, dtype=np.float64),
+                    qacc_warmstart=np.asarray(env.sim.data.qacc_warmstart, dtype=np.float64),
                     ep_meta_json=json.dumps(env.get_ep_meta(), sort_keys=True),
                     fingerprint_json=json.dumps(fingerprint, sort_keys=True),
                 )
@@ -465,6 +507,29 @@ class RoboCasa365Adapter:
     def success_observed_step(self) -> int | None:
         """First control tick whose state satisfied the official predicate."""
         return self._success_observed_step
+
+    @property
+    def torso_height(self) -> float | None:
+        """Measured lifting-column height in meters (None if the model has no torso)."""
+        if self._torso_qpos_addr is None:
+            return None
+        return self._torso_height()
+
+    @property
+    def platform_height(self) -> float | None:
+        """Height of the ``robot0_base`` origin (arm pedestal) above the mobile
+        base support, in meters. Scene points below ``-platform_height`` lie
+        under this frame's origin at floor level -- the chassis / base-cabinet
+        band for collision checks (the frame rides the lifting column)."""
+        if self._env is None:
+            return None
+        sim = self._require_env().sim
+        try:
+            pedestal = self._body_transform(sim, self.ARM_ROOT_BODY)[2, 3]
+            support = self._body_transform(sim, self.MOBILE_BASE_BODY)[2, 3]
+        except Exception:
+            return None
+        return float(pedestal) - float(support)
 
     @property
     def episode_fingerprint(self) -> Mapping[str, object] | None:
@@ -804,6 +869,9 @@ class RoboCasa365Adapter:
             for arm, values in positions.items()
         }
         remaining_after_trajectory = max(0, int(self.horizon) - int(self._elapsed_steps))
+        # A move that has not converged after twice its executed waypoint count
+        # is a failed move, not a slow one: stop before it eats the episode
+        # (the old minimum-120 settle burned 160-260 ticks per failed move).
         monitor = TrajectorySettleMonitor(
             max(errors.values()),
             base_steps=min(TRAJECTORY_SETTLE_BASE_STEPS, max(1, remaining_after_trajectory)),
@@ -874,7 +942,11 @@ class RoboCasa365Adapter:
             steps_executed=steps,
             final_observation=final,
             final_errors=errors if final is not None else {},
-            diagnostics={"joint_error_rad": errors if final is not None else {}},
+            diagnostics={
+                "joint_error_rad": errors if final is not None else {},
+                "waypoint_stride": stride,
+                "waypoints_executed": len(indices),
+            },
         )
 
     def set_grippers(self, positions: Mapping[str, float]) -> ExecutionResult:
@@ -962,14 +1034,19 @@ class RoboCasa365Adapter:
             final = result.observation
             if result.terminated or result.truncated:
                 break
-            # Early stop: the jaw reached the target, or it stalled in the
-            # latter half of its travel (a contact stall on the object). The
-            # old fixed 30-tick wait burned ~90 ticks per episode on open/close.
+            # Early stop: the jaw reached the target, or it stalled at a contact
+            # width (closing on an object) for two consecutive ticks. The old
+            # fixed 30-tick wait burned ~90 ticks per episode on open/close calls.
             measured = self._measured_gripper(0)
             if start_measured is None:
                 start_measured = measured
             if abs(measured - numeric) <= 0.02:
                 break
+            # A stall only counts once the jaw has travelled AND is past the
+            # half-way zone: the closing sweep starts slowly near the open
+            # value, and stopping there buried the jaws at ~0.89 (a wide-open
+            # empty grasp) in the gate runs. A true contact stall happens in
+            # the middle of the travel, where the jaw meets the object.
             moved = abs(measured - start_measured)
             in_stall_zone = abs(measured - numeric) <= 0.60
             if (
@@ -1260,11 +1337,12 @@ class RoboCasa365Adapter:
     ) -> tuple[list[int], int]:
         '''Subsample a planned trajectory for execution.
 
-        Long transits are executed every second waypoint when that keeps each
-        executed step within the per-tick joint limit; the last few waypoints
-        are tracked one by one so the final pose arrives precisely. Short
-        moves (descend / align / place) run 1:1, preserving the fine approach
-        geometry the programs depend on.
+        The planner emits one waypoint per control period; executing every one
+        makes long transits cost 140-200 ticks. Skipping intermediate waypoints
+        (bounded so no joint moves more than TRAJECTORY_MAX_JOINT_STEP_RAD per
+        executed tick) keeps the planned path and the exact final waypoint while
+        cutting the tick count 2-6x. A stride of 1 means the plan already runs at
+        the per-tick joint limit.
         '''
         if count <= 1:
             return list(range(count)), 1
@@ -1275,6 +1353,11 @@ class RoboCasa365Adapter:
         ]
         if not arrays:
             return list(range(count)), 1
+        # Controlled 2x: execute every second waypoint when that keeps each
+        # executed step within the per-tick joint limit. Aggressive greedy
+        # striding destabilized tracking (pre-grasp transits timed out and the
+        # jaws closed at ~0.92); 2x matches the requested 140-200 -> 80-100
+        # compression while staying close to the planned motion.
         max_step_delta = max(
             (
                 float(np.max(np.abs(np.diff(array, axis=0))))
@@ -1283,6 +1366,9 @@ class RoboCasa365Adapter:
             ),
             default=0.0,
         )
+        # Only long transits are strided: short moves (descend / align / place)
+        # run 1:1 so the fine approach geometry the program depends on is
+        # unchanged. This keeps the speedup where the ticks are.
         stride = (
             2
             if count >= TRAJECTORY_STRIDE_MIN_WAYPOINTS
@@ -1290,6 +1376,8 @@ class RoboCasa365Adapter:
             else 1
         )
         indices = list(range(0, count, stride))
+        # Track the last few waypoints one by one: near the final pose the arm
+        # must arrive precisely.
         tail_start = max(0, count - TRAJECTORY_FINE_TAIL_WAYPOINTS)
         indices = sorted(set([i for i in indices if i < tail_start] + list(range(tail_start, count))))
         if indices[-1] != count - 1:

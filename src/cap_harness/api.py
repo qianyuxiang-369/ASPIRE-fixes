@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
+import math
 from typing import Any
 
 import numpy as np
@@ -48,7 +49,9 @@ from .geometry import (
     mask_to_point_cloud as project_mask_to_point_cloud,
 )
 from .geometry import (
+    matrix_to_quaternion_wxyz,
     pose_from_mapping,
+    quaternion_wxyz_to_matrix,
     select_top_down_grasp,
 )
 from .protocols import (
@@ -1571,6 +1574,7 @@ class CapApi:
             ("navigate_to_pose", "execution"),
             ("move_torso", "execution"),
             ("reset_torso", "execution"),
+            ("look_at", "perception"),
             ("plan_standoff_pose", "geometry"),
             ("plan_approach_pose", "geometry"),
             ("base_pose_is_free", "geometry"),
@@ -1585,7 +1589,442 @@ class CapApi:
                     capability=capability,
                     public=True,
                 )
+        if self._embodiment == "robocasa365":
+            # Composed at the API layer (needs IK + motion execution), exposed
+            # under the embodiment prefix so workers can call it as one tool.
+            registry.register(
+                self.approach_to_reach,
+                name="robocasa365.approach_to_reach",
+                layer="extension",
+                capability="execution",
+                public=True,
+            )
         return registry
+
+    # ------------------------------------------------------- coordinated reach
+    _APPROACH_MOVES_M = (0.10, 0.20)
+    _APPROACH_TORSO_LIFTS_M = (0.0, 0.15, 0.25)
+    _APPROACH_CLEARANCE_M = 0.35
+    _APPROACH_MAX_BASE_TOTAL_M = 0.30
+    _APPROACH_CORRIDOR_X_MIN = 0.60
+    _APPROACH_CORRIDOR_HALF_WIDTH_M = 0.30
+    _APPROACH_CHASSIS_BAND_M = 0.55
+
+    @staticmethod
+    def _self_collision_hint(error: ApiError | None) -> bool:
+        """True when a planning failure names a self-collision / blocked start."""
+        if error is None:
+            return False
+        text = f"{error.message} {dict(error.details or {})}".lower()
+        return "self_collision" in text or "start_state" in text
+
+    @classmethod
+    def _corridor_forward_limit(
+        cls, points: object, direction_base: object, z_low: float, z_high: float
+    ) -> float | None:
+        """Largest forward base move that keeps the chassis corridor clear.
+
+        ``points`` are scene points in the CURRENT ``robot0_base`` frame and
+        ``direction_base`` the intended base translation in that frame. The
+        height band MUST be given relative to this frame: its origin sits on the
+        arm pedestal, above the mobile base, so floor-level obstacles have
+        strongly negative z (``-platform_height``). Returns the distance the
+        base may advance before the nearest obstacle in the band reaches the
+        front clearance line, or None when the corridor is empty.
+        """
+        if points is None:
+            return None
+        pts = np.asarray(points, dtype=np.float64)
+        if pts.ndim != 2 or pts.shape[0] == 0 or pts.shape[1] < 3:
+            return None
+        direction = np.asarray(direction_base, dtype=np.float64)
+        norm = math.hypot(float(direction[0]), float(direction[1]))
+        if norm < 1e-9:
+            return None
+        ux, uy = float(direction[0]) / norm, float(direction[1]) / norm
+        forward = pts[:, 0] * ux + pts[:, 1] * uy
+        lateral = -pts[:, 0] * uy + pts[:, 1] * ux
+        mask = (
+            (forward >= cls._APPROACH_CORRIDOR_X_MIN)
+            & (np.abs(lateral) <= cls._APPROACH_CORRIDOR_HALF_WIDTH_M)
+            & (pts[:, 2] >= float(z_low))
+            & (pts[:, 2] <= float(z_high))
+        )
+        if not bool(np.any(mask)):
+            return None
+        return max(0.0, float(np.min(forward[mask])) - cls._APPROACH_CORRIDOR_X_MIN)
+
+    def _approach_corridor_limit(self, direction_odom: tuple[float, float]) -> float | None:
+        """Fuse the public observation and measure the forward corridor limit."""
+        try:
+            scene = self._planning_scene(voxel_size_m=0.02)
+        except Exception:
+            return None
+        base = tuple(float(value) for value in self._adapter.get_base_pose())
+        yaw = base[2]
+        c, s = math.cos(yaw), math.sin(yaw)
+        direction_base = (
+            c * direction_odom[0] + s * direction_odom[1],
+            -s * direction_odom[0] + c * direction_odom[1],
+        )
+        # The frame origin is the arm pedestal, not the floor: the chassis and
+        # base-cabinet band lives at -platform_height .. -platform_height + 0.55.
+        platform = getattr(self._adapter, "platform_height", None)
+        floor_z = -float(platform) if isinstance(platform, (int, float)) and platform else -1.0
+        return self._corridor_forward_limit(
+            scene.point_cloud.points,
+            direction_base,
+            floor_z,
+            floor_z + self._APPROACH_CHASSIS_BAND_M,
+        )
+
+    @staticmethod
+    def _rz(yaw: float) -> np.ndarray:
+        c, s = math.cos(yaw), math.sin(yaw)
+        return np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+
+    @classmethod
+    def _pose_to_odom(cls, pose: Pose, base_xy_yaw: tuple[float, float, float], torso_h: float) -> tuple[np.ndarray, np.ndarray]:
+        x, y, yaw = base_xy_yaw
+        rotation = cls._rz(yaw) @ quaternion_wxyz_to_matrix(pose.quaternion_wxyz)
+        position = cls._rz(yaw) @ np.asarray(pose.position, dtype=np.float64) + np.array([x, y, 0.0])
+        position[2] += float(torso_h)
+        return position, rotation
+
+    @classmethod
+    def _pose_from_odom(
+        cls,
+        position: np.ndarray,
+        rotation: np.ndarray,
+        base_xy_yaw: tuple[float, float, float],
+        torso_h: float,
+        frame: str,
+    ) -> Pose:
+        x, y, yaw = base_xy_yaw
+        local = cls._rz(yaw).T @ (np.asarray(position, dtype=np.float64) - np.array([x, y, 0.0]))
+        local[2] -= float(torso_h)
+        local_rotation = cls._rz(yaw).T @ rotation
+        return Pose(local, matrix_to_quaternion_wxyz(local_rotation), frame)
+
+    def approach_to_reach(
+        self,
+        target_pose: Pose | Mapping[str, Any],
+        tolerance: float = 0.02,
+        max_steps: int = 180,
+        *,
+        arm: str = "primary",
+        strategy: MotionStrategy | None = None,
+    ) -> ExecutionResult:
+        """Reach a target beyond the arm-only workspace by coordinating base and torso.
+
+        Tries the arm alone first. When the target is out of reach it walks an
+        ordered set of (base micro-move, torso lift) candidates, pre-checks each
+        with IK, and executes the cheapest feasible one. The target is locked in
+        the episode-start ``odom`` frame BEFORE any platform motion -- the lifting
+        column carries ``robot0_base`` with it -- and re-projected into the new
+        frame after every move before planning again. Requires an embodiment with
+        ``get_base_pose`` / ``navigate_to_pose`` / ``move_torso`` (robocasa365).
+
+        Arguments name only public contracts; the result carries the measured
+        after-state (base pose, torso height, EEF pose, residuals) in
+        ``diagnostics`` and never simulator-internal state.
+        """
+        if isinstance(target_pose, Mapping):
+            try:
+                target_pose = pose_from_mapping(target_pose)
+            except (TypeError, ValueError) as exc:
+                return ExecutionResult(
+                    ok=False, steps_executed=0, error=ApiError(ErrorCode.INVALID_REQUEST, str(exc))
+                )
+        elif not isinstance(target_pose, Pose):
+            return ExecutionResult(
+                ok=False,
+                steps_executed=0,
+                error=ApiError(ErrorCode.INVALID_REQUEST, "target_pose must be a Pose or pose mapping"),
+            )
+        validation = self._motion_options(tolerance, max_steps)
+        if validation is not None:
+            return validation
+        arm = self._resolve_arm(arm)
+        adapter = self._adapter
+        if any(
+            not callable(getattr(adapter, name, None))
+            for name in ("get_base_pose", "navigate_to_pose", "move_torso")
+        ):
+            return ExecutionResult(
+                ok=False,
+                steps_executed=0,
+                error=ApiError(
+                    ErrorCode.UNSUPPORTED,
+                    "approach_to_reach requires a mobile-base embodiment with base and torso tools",
+                ),
+            )
+        torso_now = getattr(adapter, "torso_height", None)
+        torso_now = float(torso_now) if isinstance(torso_now, (int, float)) else 0.0
+        base0 = tuple(float(value) for value in adapter.get_base_pose())
+        locked_position, locked_rotation = self._pose_to_odom(target_pose, base0, torso_now)
+        target_frame = target_pose.frame
+
+        attempts: list[dict[str, object]] = []
+        steps = 0
+        budget = int(max_steps)
+
+        pure = self._stage(
+            "approach_arm_only",
+            self.move_to_pose,
+            target_pose,
+            tolerance,
+            min(budget, 120),
+            arm=arm,
+            strategy=strategy,
+        )
+        steps += pure.steps_executed
+        attempts.append({"phase": "arm_only", "ok": bool(pure.ok)})
+        if pure.ok:
+            return ExecutionResult(
+                ok=True,
+                steps_executed=steps,
+                status=pure.status,
+                final_observation=pure.final_observation,
+                final_errors=dict(pure.final_errors),
+                diagnostics={
+                    "strategy": "arm",
+                    "attempts": attempts,
+                    "base_pose": base0,
+                    "torso_height": torso_now,
+                    "budget": budget,
+                },
+            )
+        if (
+            pure.error is not None
+            and self._self_collision_hint(pure.error)
+            and budget - steps > 30
+        ):
+            # Start-state self-collision: a short retreat resolves the blocked
+            # start far more often than any platform motion.
+            state = self.get_robot_state()
+            eef = state.end_effector_poses[arm]
+            retract = Pose(
+                (float(eef.position[0]), float(eef.position[1]), float(eef.position[2]) + 0.04),
+                eef.quaternion_wxyz,
+                eef.frame,
+            )
+            retreat = self._stage(
+                "approach_retract", self.move_to_pose, retract, 0.02, min(30, budget - steps), arm=arm
+            )
+            steps += retreat.steps_executed
+            attempts.append({"phase": "retract_after_self_collision", "ok": bool(retreat.ok)})
+            if retreat.ok:
+                retry = self._stage(
+                    "approach_arm_retry",
+                    self.move_to_pose,
+                    target_pose,
+                    tolerance,
+                    min(budget - steps, 120),
+                    arm=arm,
+                    strategy=strategy,
+                )
+                steps += retry.steps_executed
+                attempts.append({"phase": "arm_only_retry", "ok": bool(retry.ok)})
+                if retry.ok:
+                    return ExecutionResult(
+                        ok=True,
+                        steps_executed=steps,
+                        status=retry.status,
+                        final_observation=retry.final_observation,
+                        final_errors=dict(retry.final_errors),
+                        diagnostics={
+                            "strategy": "arm_after_retract",
+                            "attempts": attempts,
+                            "base_pose": base0,
+                            "torso_height": torso_now,
+                            "budget": budget,
+                        },
+                    )
+        if budget - steps <= 10:
+            return ExecutionResult(
+                ok=False,
+                steps_executed=steps,
+                error=ApiError(ErrorCode.TIMEOUT, "approach_to_reach budget exhausted", details={"attempts": attempts}),
+                diagnostics={"strategy": "arm", "attempts": attempts, "budget": budget},
+            )
+
+        tx, ty = float(locked_position[0]), float(locked_position[1])
+        dx, dy = tx - base0[0], ty - base0[1]
+        distance = math.hypot(dx, dy)
+        if distance < 1e-6:
+            return ExecutionResult(
+                ok=False,
+                steps_executed=steps,
+                error=ApiError(
+                    ErrorCode.PLANNING_FAILED,
+                    "target projects onto the base; no base approach direction exists",
+                    details={"attempts": attempts},
+                ),
+                diagnostics={"strategy": "arm", "attempts": attempts, "budget": budget},
+            )
+        ux, uy = dx / distance, dy / distance
+        forward_max = min(distance - self._APPROACH_CLEARANCE_M, self._APPROACH_MAX_BASE_TOTAL_M)
+        candidates: list[tuple[float, float, float]] = []
+        seen: set[tuple[float, float]] = set()
+        for move in self._APPROACH_MOVES_M:
+            for lift in self._APPROACH_TORSO_LIFTS_M:
+                forward = max(0.0, min(move, forward_max))
+                torso_target = min(0.34, max(0.0, torso_now + lift))
+                key = (round(forward, 3), round(torso_target, 3))
+                if key in seen:
+                    continue
+                seen.add(key)
+                if forward <= 0.0 and abs(torso_target - torso_now) < 1e-9:
+                    continue
+                candidates.append((forward + abs(torso_target - torso_now) * 0.5, forward, torso_target))
+        candidates.sort(key=lambda item: item[0])
+
+        last_error: ApiError | None = None
+        base_after = base0
+        torso_after = torso_now
+        for _, forward, torso_target in candidates:
+            if budget - steps < 20:
+                last_error = ApiError(ErrorCode.TIMEOUT, "approach_to_reach budget exhausted", details={"attempts": attempts})
+                break
+            # Candidates are relative motions: every attempt starts from the
+            # CURRENT measured platform state, not the entry state. A previous
+            # candidate may have moved the base and/or raised the torso.
+            current_base = tuple(float(value) for value in adapter.get_base_pose())
+            current_torso = getattr(adapter, "torso_height", None)
+            current_torso = float(current_torso) if isinstance(current_torso, (int, float)) else torso_target
+            cdx, cdy = tx - current_base[0], ty - current_base[1]
+            cdist = math.hypot(cdx, cdy)
+            if cdist > 1e-6:
+                ux_c, uy_c = cdx / cdist, cdy / cdist
+            else:
+                ux_c, uy_c = 0.0, 0.0
+            moved_total = math.hypot(current_base[0] - base0[0], current_base[1] - base0[1])
+            forward_limit = min(
+                forward,
+                max(0.0, cdist - self._APPROACH_CLEARANCE_M),
+                max(0.0, self._APPROACH_MAX_BASE_TOTAL_M - moved_total),
+            )
+            if forward_limit > 1e-6:
+                # Point-cloud corridor check: never push the chassis into the
+                # counter/cabinet ahead. No observation -> no additional limit.
+                corridor_limit = self._approach_corridor_limit((ux_c, uy_c))
+                if corridor_limit is not None:
+                    forward_limit = min(forward_limit, corridor_limit)
+            if forward_limit <= 1e-6 and abs(torso_target - current_torso) <= 1e-9:
+                attempts.append(
+                    {
+                        "phase": "coordinate",
+                        "base_move_m": round(forward_limit, 3),
+                        "torso_target_m": round(torso_target, 3),
+                        "reason": "no_clear_platform_motion",
+                    }
+                )
+                continue
+            predicted_base = (
+                current_base[0] + ux_c * forward_limit,
+                current_base[1] + uy_c * forward_limit,
+                current_base[2],
+            )
+            predicted = self._pose_from_odom(
+                locked_position, locked_rotation, predicted_base, torso_target, target_frame
+            )
+            attempt: dict[str, object] = {
+                "phase": "coordinate",
+                "base_move_m": round(forward_limit, 3),
+                "torso_target_m": round(torso_target, 3),
+            }
+            ik = self.solve_ik(predicted, arm=arm)
+            attempt["ik_ok"] = bool(ik.ok)
+            if not ik.ok:
+                attempt["reason"] = "ik_unreachable"
+                attempts.append(attempt)
+                continue
+            if forward_limit > 0.0:
+                nav = adapter.navigate_to_pose(
+                    predicted_base[0],
+                    predicted_base[1],
+                    predicted_base[2],
+                    tolerance_m=0.03,
+                    tolerance_rad=0.05,
+                    max_steps=min(40, budget - steps),
+                )
+                steps += nav.steps_executed
+                attempt["base_move_ok"] = bool(nav.ok)
+                if not nav.ok:
+                    last_error = nav.error
+                    attempts.append(attempt)
+                    continue
+            # Compare against the CURRENT torso: a previous candidate may have
+            # raised the column; a lower candidate must bring it back down.
+            if abs(torso_target - current_torso) > 1e-9:
+                torso_move = adapter.move_torso(
+                    torso_target, tolerance_m=0.01, max_steps=min(40, budget - steps)
+                )
+                steps += torso_move.steps_executed
+                attempt["torso_move_ok"] = bool(torso_move.ok)
+                if not torso_move.ok:
+                    last_error = torso_move.error
+                    attempts.append(attempt)
+                    continue
+            base_after = tuple(float(value) for value in adapter.get_base_pose())
+            torso_after = getattr(adapter, "torso_height", None)
+            torso_after = float(torso_after) if isinstance(torso_after, (int, float)) else torso_target
+            recomputed = self._pose_from_odom(
+                locked_position, locked_rotation, base_after, torso_after, target_frame
+            )
+            move = self._stage(
+                "approach_coordinate",
+                self.move_to_pose,
+                recomputed,
+                tolerance,
+                max(20, budget - steps),
+                arm=arm,
+                strategy=strategy,
+            )
+            steps += move.steps_executed
+            attempt["ok"] = bool(move.ok)
+            if move.final_errors:
+                attempt["residual"] = {key: float(value) for key, value in dict(move.final_errors).items()}
+            attempts.append(attempt)
+            if move.ok:
+                return ExecutionResult(
+                    ok=True,
+                    steps_executed=steps,
+                    status=move.status,
+                    final_observation=move.final_observation,
+                    final_errors=dict(move.final_errors),
+                    diagnostics={
+                        "strategy": "base_torso_arm",
+                        "attempts": attempts,
+                        "base_before": base0,
+                        "base_after": base_after,
+                        "torso_before": torso_now,
+                        "torso_after": torso_after,
+                        "budget": budget,
+                    },
+                )
+            last_error = move.error
+
+        return ExecutionResult(
+            ok=False,
+            steps_executed=steps,
+            error=last_error
+            or ApiError(
+                ErrorCode.PLANNING_FAILED,
+                "approach_to_reach could not bring the target into reach",
+                details={"attempts": attempts},
+            ),
+            diagnostics={
+                "strategy": "base_torso_arm",
+                "attempts": attempts,
+                "base_before": base0,
+                "base_after": base_after,
+                "torso_before": torso_now,
+                "torso_after": torso_after,
+                "budget": budget,
+            },
+        )
 
     def _stage(self, name: str, function: Any, *args: object, **kwargs: object) -> Any:
         """Record a nested composition stage without changing public APIs."""

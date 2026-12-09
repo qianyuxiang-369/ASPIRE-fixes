@@ -25,9 +25,21 @@ Model services (`sam3`, `contact_graspnet`, `pyroki`, `curobo`) are shared over 
 - Mobile base extensions: `robocasa365.get_base_pose()` and
   `robocasa365.navigate_to_pose(x, y, yaw)` in the episode-start `odom` frame.
   `navigate_to_pose` is a harness-provided closed-loop P servo, not model-written control.
+- Coordinated reach: `robocasa365.approach_to_reach(target_pose, tolerance=0.02, max_steps=180)`
+  tries the arm alone first, then an ordered set of (base micro-move, torso lift) candidates,
+  pre-checking each with IK and re-projecting the target into the new `robot0_base` after every
+  platform move (the target is locked in the episode-start `odom` frame before any motion — the
+  lifting column carries the frame with it). Diagnostics report the chosen strategy, base/torso
+  before-after values and per-attempt residuals. Use it for far handles / high fixtures instead
+  of hand-rolling base + torso sequences.
 - Torso extension: `robocasa365.move_torso(height_m)` / `robocasa365.reset_torso()` servo the
   Omron base's lifting column (0–0.34 m); high-cabinet work no longer needs a fixed torso.
   Budget them: each servo costs ~20 ticks each way, which a 300-step horizon feels.
+  **Frame note**: because `robot0_base` is rooted at `robot0_link0`, and that link rides the
+  lifting column, `move_torso` translates the origin of the `robot0_base` frame. Poses and
+  point clouds computed before a torso move are expressed in the old origin — after
+  `move_torso`, re-read `get_robot_state()` / `get_observation()` and recompute targets
+  rather than reusing pre-move coordinates.
 
 ## Episode pinning (evaluation reproducibility)
 
