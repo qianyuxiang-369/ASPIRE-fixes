@@ -17,7 +17,7 @@ velocity bound (verified: non-arm qpos drift ~1e-16 per solve).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 import numpy as np
 
@@ -31,6 +31,7 @@ LIFTER_JOINT_NAMES = (
     "lifter_pitch_2_joint",
     "lifter_pitch_3_joint",
 )
+LIFTER_COMMAND_LIMIT_RAD = np.deg2rad(29.5)
 TCP_SITE = "pneumatic_grasp_tcp"
 DEFAULT_POSITION_TOL_M = 2e-3
 DEFAULT_ROTATION_TOL_RAD = np.deg2rad(3.0)
@@ -201,9 +202,14 @@ class TabletopS2Kinematics:
 class TabletopS2IKProvider:
     """Harness ``IKProvider`` seam over :class:`TabletopS2Kinematics` (left arm only)."""
 
-    def __init__(self, kinematics: TabletopS2Kinematics, *, tolerance_m: float = PROVIDER_TOLERANCE_M) -> None:
+    def __init__(
+        self, kinematics: TabletopS2Kinematics, *,
+        encoder_qpos: Callable[[], np.ndarray] | None = None,
+        tolerance_m: float = PROVIDER_TOLERANCE_M,
+    ) -> None:
         self._kin = kinematics
         self._tolerance_m = float(tolerance_m)
+        self._encoder_qpos = encoder_qpos
 
     def solve_ik(
         self,
@@ -237,8 +243,8 @@ class TabletopS2IKProvider:
         # Seed the full model state from the adapter's measured joints; the other joints
         # are frozen at their model values (the caller keeps them via move_torso etc.).
         model = self._kin.model
-        qpos = np.array(model.qpos0, dtype=np.float64, copy=True)
-        qpos[:] = model.key_qpos[model.key("installed").id]
+        qpos = (model.key("installed").qpos.copy() if self._encoder_qpos is None
+                else self._encoder_qpos())
         for name, value in zip(LEFT_JOINT_NAMES, seed):
             qpos[self._kin._qpos_adr[name]] = value
         try:

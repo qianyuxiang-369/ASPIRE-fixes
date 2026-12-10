@@ -1278,7 +1278,10 @@ _SENSITIVE_DIAGNOSTIC_TERMS = (
     "sim_state",
     "success_predicate",
 )
-_SENSITIVE_DIAGNOSTIC_NAMES = frozenset({"private", "success"})
+_SENSITIVE_DIAGNOSTIC_NAMES = frozenset({
+    "private", "success", "replicate", "placement_mm", "placement_deg", "seeds",
+    "rotary_evidence", "spindle_evidence",
+})
 
 
 def _is_sensitive_diagnostic_key(key: str) -> bool:

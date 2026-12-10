@@ -78,6 +78,8 @@ TABLETOP_S2_PUBLIC_TOOL_NAMES = frozenset(
         "tabletop_s2.get_wrist_wrench",
         "tabletop_s2.look_at",
         "tabletop_s2.move_torso",
+        "tabletop_s2.move_line_10dof",
+        "tabletop_s2.transit_10dof",
         "tabletop_s2.navigate_to_pose",
         "tabletop_s2.reset_torso",
     }

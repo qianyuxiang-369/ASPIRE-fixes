@@ -16,12 +16,14 @@ The RRT is seeded (deterministic) and shortcut-smoothed.
 from __future__ import annotations
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 from cap_harness.tabletop_s2.codec import LEFT_JOINT_NAMES
-from cap_harness.tabletop_s2.kinematics import LIFTER_JOINT_NAMES
+from cap_harness.tabletop_s2.kinematics import LIFTER_COMMAND_LIMIT_RAD, LIFTER_JOINT_NAMES
 
 JOINTS_10 = tuple(LEFT_JOINT_NAMES) + tuple(LIFTER_JOINT_NAMES)
-TORSO_SUM_MAX_RAD = np.radians(30.0)
+TORSO_SUM_MAX_RAD = LIFTER_COMMAND_LIMIT_RAD
+MEASURED_START_TOL_RAD = 1e-5
 ENV_CLEARANCE_M = 0.005
 SELF_CLEARANCE_M = 0.002
 PATH_RESOLUTION_RAD = 0.02
@@ -61,13 +63,58 @@ class TransitPlanner:
             ):
                 self._robot.add(body_id)
         self._collision_checks = 0
+        self._observed = None
+        self._pad_geoms = {i for i in range(model.ngeom)
+                           if (model.geom(i).name or "").startswith(("vpad_negative", "vpad_positive"))}
+        self._robot_geoms = self._collision_geoms(self._robot)
+        self._part_geoms = self._collision_geoms({self._part})
+
+    def _collision_geoms(self, bodies: set[int]) -> np.ndarray:
+        model = self.model
+        return np.flatnonzero(
+            np.isin(model.geom_bodyid, tuple(bodies)) & (model.geom_contype | model.geom_conaffinity != 0)
+        )
+
+    def use_observed_scene(self, points: np.ndarray, start_qpos: np.ndarray, *, holding: bool) -> None:
+        """Use RGB-D obstacles instead of simulator station collisions."""
+        data = self._data
+        data.qpos[:] = start_qpos
+        self._mj.mj_kinematics(self.model, data)
+        points = np.asarray(points, dtype=float)
+        tree = cKDTree(points)
+        robot_visible = self._robot_geoms
+        if holding:
+            robot_visible = np.concatenate((robot_visible, self._part_geoms))
+        visible_indices = self._observed_hits(tree, robot_visible, 0.006, collect=True)
+        keep = np.ones(len(points), dtype=bool)
+        keep[visible_indices] = False
+        self._observed = cKDTree(points[keep])
+
+    def _observed_hits(self, tree, geoms, clearance, *, collect=False):
+        data, model = self._data, self.model
+        rotation = data.geom_xmat[geoms].reshape(-1, 3, 3)
+        center = data.geom_xpos[geoms] + np.einsum("nij,nj->ni", rotation, model.geom_aabb[geoms, :3])
+        half = model.geom_aabb[geoms, 3:] + clearance
+        neighbors = tree.query_ball_point(center, np.linalg.norm(half, axis=1))
+        found = []
+        for origin, axes, extent, ids in zip(center, rotation, half, neighbors):
+            if not ids:
+                continue
+            inside = np.all(np.abs((tree.data[ids] - origin) @ axes) <= extent, axis=1)
+            if np.any(inside):
+                if not collect:
+                    return True
+                found.extend(np.asarray(ids)[inside])
+        return found if collect else False
 
     # ------------------------------------------------------------------ validity
     def valid(self, q10: np.ndarray) -> bool:
         q10 = np.asarray(q10, dtype=np.float64)
+        if q10.shape != (10,) or not np.all(np.isfinite(q10)):
+            return False
         if np.any(q10 < self._lo) or np.any(q10 > self._hi):
             return False
-        return bool(abs(float(np.sum(q10[7:10]))) <= TORSO_SUM_MAX_RAD + 1e-4)
+        return bool(abs(float(np.sum(q10[7:10]))) <= TORSO_SUM_MAX_RAD + MEASURED_START_TOL_RAD)
 
     def sync_mocap(self, source_data) -> None:
         self._payload_seed = None
@@ -110,7 +157,8 @@ class TransitPlanner:
         self._collision_checks += 1
         for index in range(data.ncon):
             contact = data.contact[index]
-            body1 = int(self.model.geom_bodyid[contact.geom[0]])
+            geom1, geom2 = map(int, contact.geom)
+            body1 = int(self.model.geom_bodyid[geom1])
             body2 = int(self.model.geom_bodyid[contact.geom[1]])
             robot1, robot2 = body1 in self._robot, body2 in self._robot
             part1, part2 = body1 == self._part, body2 == self._part
@@ -119,14 +167,18 @@ class TransitPlanner:
                 if (robot1 or robot2) else 0.0
             # The carried/contacted casting is allowed to touch the robot; anything else
             # closer than the clearance is a hit.
+            if self._observed is not None and not (
+                (robot1 and robot2) or (holding and carries and (robot1 or robot2))
+            ):
+                continue
             if robot1 and robot2:
                 if float(contact.dist) > -SELF_CLEARANCE_M:
                     continue
                 return True
             if robot1 or robot2:
                 if part1 or part2:
-                    if holding:
-                        continue  # pads / fingers on the carried casting
+                    if holding and (geom2 if part1 else geom1) in self._pad_geoms:
+                        continue
                     if float(contact.dist) <= self.clearance_m:
                         return True
                     continue
@@ -137,6 +189,9 @@ class TransitPlanner:
                 if float(contact.dist) > self.clearance_m:
                     continue
                 return True  # carrying: the casting must not touch the environment
+        if self._observed is not None:
+            geoms = np.concatenate((self._robot_geoms, self._part_geoms)) if holding else self._robot_geoms
+            return self._observed_hits(self._observed, geoms, self.clearance_m)
         return False
 
     # ------------------------------------------------------------------ planning
@@ -188,6 +243,10 @@ class TransitPlanner:
                 target = self._rng.uniform(self._lo, self._hi)
                 if lock_lifter:
                     target[7:10] = q_start[7:10]
+                else:
+                    total = abs(float(target[7:10].sum()))
+                    if total > TORSO_SUM_MAX_RAD:
+                        target[7:10] *= TORSO_SUM_MAX_RAD / total
             nearest = min(range(len(nodes)), key=lambda i: float(np.max(np.abs(nodes[i] - target))))
             direction = target - nodes[nearest]
             scale = float(np.max(np.abs(direction)))

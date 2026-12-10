@@ -16,33 +16,26 @@ may be attached for gate-side evidence collection.
 """
 
 from __future__ import annotations
-
 import math
+
 from typing import Any
 
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from cap_harness.tabletop_s2.adapter import TabletopS2Adapter
+from cap_harness.tabletop_s2.adapter import TORSO_PITCH_MAX_RAD, TabletopS2Adapter
 from cap_harness.tabletop_s2.codec import LEFT_JOINT_NAMES
 from cap_harness.tabletop_s2.kinematics import (
-    DEFAULT_POSITION_TOL_M, DEFAULT_ROTATION_TOL_RAD, LIFTER_JOINT_NAMES,
+    DEFAULT_POSITION_TOL_M, DEFAULT_ROTATION_TOL_RAD, LIFTER_COMMAND_LIMIT_RAD, LIFTER_JOINT_NAMES,
 )
 from cap_harness.tabletop_s2.transit_planner import TransitPlanner
 
-GRIP_SECTOR_DEG = 20.0
-FEED_MIN_DEG, FEED_MAX_DEG = 156.88, 196.88
 PITCH_PROBES_DEG = (18.0, 22.0, 25.0, 32.0, 0.0, -22.0)
 SLIDE_CANDIDATES_MM = ((35, 45), (45, 55), (25, 40), (15, 30))
 TCP_PAST_CENTRE_M = 0.045
 CART_STEP_M = 0.004
 MAX_JOINT_JUMP_RAD = 0.075
 LIFT_TARGET_M = 0.105
-TORSO_PITCH_MAX_RAD = math.radians(30.0)
-# Commanded torso sum stays this far under the hard 30 deg ceiling: the descent moves the
-# arm only, but the lifter servo yields ~0.06 deg under the changed payload load, and the
-# benchmark's |sum| <= 30 deg rule is enforced on the measured state, not the command.
-LIFTER_COMMAND_MARGIN_RAD = math.radians(0.5)
 
 
 def frame(item) -> np.ndarray:
@@ -102,22 +95,43 @@ class FixedRobotDrivers:
     def __init__(self, adapter: TabletopS2Adapter) -> None:
         self.ad = adapter
         self.planner = TransitPlanner(adapter.native_env.model)
-        self.trace: Any = None  # gate-side diagnostics; drivers only call it if set
+        self.trace: Any = None
+        self.public_qpos: np.ndarray | None = None
+        self.max_steps: int | None = None
+        self.execution = None
+
+    def qpos(self) -> np.ndarray:
+        if self.public_qpos is not None:
+            return self.public_qpos.copy()
+        return self.ad.native_env.data.qpos.copy()
+
+    def current_tcp(self) -> np.ndarray:
+        if self.public_qpos is not None:
+            return self.ad._kinematics.tcp_pose(self.public_qpos)
+        return tcp_pose(self.ad)
+
+    def execute(self, waypoints) -> bool:
+        if self.max_steps is not None and len(waypoints) > self.max_steps:
+            return False
+        self.execution = self.ad.execute_synchronized(
+            np.asarray(waypoints), on_tick=self.trace.tick if self.trace else None,
+            max_steps=self.max_steps,
+        )
+        return bool(self.execution.ok)
 
     def current_joints(self) -> np.ndarray:
         return np.asarray(self.ad.get_robot_state().joint_positions["primary"], dtype=np.float64)
 
     def current_lifter(self) -> np.ndarray:
         plant = self.ad.native_env
-        return np.array([plant.data.qpos[plant.model.joint(n).qposadr[0]] for n in LIFTER_JOINT_NAMES])
+        qpos = self.qpos()
+        return np.array([qpos[plant.model.joint(n).qposadr[0]] for n in LIFTER_JOINT_NAMES])
 
     def solve_10dof(self, T_base: np.ndarray, seed: np.ndarray | None = None,
                     *, free_lifter: bool = True, strict: bool = False) -> np.ndarray | None:
         plant = self.ad.native_env
-        if seed is None:
-            seed_qpos = np.asarray(plant.data.qpos, float).copy()
-        else:
-            seed_qpos = np.asarray(plant.data.qpos, float).copy()
+        seed_qpos = self.qpos()
+        if seed is not None:
             for name, value in zip(list(LEFT_JOINT_NAMES) + list(LIFTER_JOINT_NAMES), np.asarray(seed, float)):
                 seed_qpos[plant.model.joint(name).qposadr[0]] = value
         tolerances = dict(position_tol_m=0.0002, rotation_tol_rad=0.002) if strict else {}
@@ -129,13 +143,13 @@ class FixedRobotDrivers:
             return None
         q10 = np.array(outcome.joint_positions, dtype=np.float64)
         torso_sum = float(np.sum(q10[7:10]))
-        limit = TORSO_PITCH_MAX_RAD - LIFTER_COMMAND_MARGIN_RAD
+        limit = LIFTER_COMMAND_LIMIT_RAD
         if abs(torso_sum) > limit:
             # Project the torso pitch under the hard 30 deg limit (with servo-transient
             # margin), then re-solve the arm with the projected lifter (the documented
             # active-set projection).
             q10[7:10] *= limit / abs(torso_sum)
-            seed = np.asarray(plant.data.qpos, dtype=np.float64).copy()
+            seed = self.qpos()
             for name, value in zip(list(LEFT_JOINT_NAMES) + list(LIFTER_JOINT_NAMES), q10):
                 seed[plant.model.joint(name).qposadr[0]] = value
             arm = self.ad._kinematics.solve(
@@ -156,7 +170,7 @@ class FixedRobotDrivers:
         from scipy.spatial.transform import Rotation, Slerp
 
         plant = self.ad.native_env
-        T0 = tcp_pose(self.ad)
+        T0 = self.current_tcp()
         distance = float(np.linalg.norm(T_target[:3, 3] - T0[:3, 3]))
         rotation_delta = Rotation.from_matrix(T0[:3, :3].T @ T_target[:3, :3]).magnitude()
         steps = max(2, int(math.ceil(distance / CART_STEP_M)))
@@ -185,8 +199,9 @@ class FixedRobotDrivers:
                 return False
             waypoints.append(q)
             q_prev = q
-        base_qpos = np.asarray(plant.data.qpos, dtype=np.float64).copy()
-        self.planner.sync_mocap(plant.data)
+        base_qpos = self.qpos()
+        if self.public_qpos is None:
+            self.planner.sync_mocap(plant.data)
         # Contact phases (slide / lift / seat / insert) are deliberate interference moves:
         # the jaw plates must dip below the casting centre (13.8 mm above the desk), so the
         # environment penetration check does not apply here. Only joint ranges and the
@@ -203,17 +218,12 @@ class FixedRobotDrivers:
                 return False
         if self.trace:
             self.trace.target = T_target
-        result = self.ad.execute_synchronized(
-            np.asarray(waypoints), on_tick=self.trace.tick if self.trace else None
-        )
-        if not result.ok:
-            print(f"  line: execution failed {result.status} {result.error}", flush=True)
-        return bool(result.ok)
+        return self.execute(waypoints)
 
     def transit(self, T_target: np.ndarray, *, holding: bool,
                 free_lifter: bool = True) -> bool:
         plant = self.ad.native_env
-        base_qpos = np.asarray(plant.data.qpos, float).copy()
+        base_qpos = self.qpos()
         lock_lifter = holding or not free_lifter
         q10 = self.solve_10dof(T_target, free_lifter=not lock_lifter, strict=holding)
         if q10 is None and holding and free_lifter:
@@ -247,7 +257,8 @@ class FixedRobotDrivers:
             print(f"  transit: target invalid (torso sum "
                   f"{np.degrees(abs(float(np.sum(q10[7:10])))):.1f} deg)", flush=True)
             return False
-        self.planner.sync_mocap(plant.data)
+        if self.public_qpos is None:
+            self.planner.sync_mocap(plant.data)
         # Plan and check in the full 10-DoF space; the executed frames are exactly the
         # densified frames the planner validated (no arm-path/lifter-interpolation split).
         path = self.planner.plan(
@@ -266,17 +277,14 @@ class FixedRobotDrivers:
               f"max increment={np.abs(np.diff(dense, axis=0)).max():.4f} rad", flush=True)
         if self.trace:
             self.trace.target = T_target
-        result = self.ad.execute_synchronized(
-            np.asarray(dense), on_tick=self.trace.tick if self.trace else None
-        )
-        if not result.ok:
-            print(f"  transit sync failed: {result.status} {result.error}", flush=True)
-            if self.trace:
-                print(f"  transit evidence={self.trace.sample()}", flush=True)
-        actual = tcp_pose(self.ad)
-        error_mm = 1000.0 * np.linalg.norm(actual[:3, 3] - T_target[:3, 3])
-        print(f"  transit: measured TCP error={error_mm:.3f} mm", flush=True)
-        return bool(result.ok)
+        ok = self.execute(dense)
+        if not ok and self.trace:
+            print(f"  transit evidence={self.trace.sample()}", flush=True)
+        if self.public_qpos is None:
+            actual = tcp_pose(self.ad)
+            error_mm = 1000.0 * np.linalg.norm(actual[:3, 3] - T_target[:3, 3])
+            print(f"  transit: measured TCP error={error_mm:.3f} mm", flush=True)
+        return ok
 
     def grasp(self, disk: np.ndarray, feed_deg: float, label: str = "grasp",
               candidate: tuple[float, float, float, float, float] | None = None) -> bool:

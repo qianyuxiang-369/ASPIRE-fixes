@@ -72,9 +72,13 @@ def shell_commands(text: str, executable: str) -> list[list[str]]:
             # Strip leading VAR=value environment prefixes and the binary path.
             while tokens and re.fullmatch(r"[A-Z_][A-Z0-9_]*=.*", tokens[0]):
                 tokens.pop(0)
-            if not tokens or executable not in tokens[0]:
+            if not tokens:
                 continue
-            found.append(tokens[1:])
+            first = Path(tokens[0]).name
+            if first == executable:
+                found.append(tokens[1:])
+            elif first.startswith("python") and len(tokens) > 1 and Path(tokens[1]).name == executable:
+                found.append(tokens[2:])
     return found
 
 

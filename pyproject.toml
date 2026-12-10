@@ -152,6 +152,7 @@ cap_harness = [
   # Validation manifests and any other packaged configuration.
   "configs/**/*.yaml",
   "configs/**/*.json",
+  "tabletop_s2/layouts/*.json",
   "yam_real/description/**/*.xml",
   "yam_real/description/**/*.urdf",
   "yam_real/description/**/*.yml",

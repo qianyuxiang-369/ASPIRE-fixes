@@ -84,9 +84,10 @@ def test_standalone_runtime_owns_direct_submodules_and_service_entrypoints() -> 
         "third_party/sam3",
         "third_party/curobo",
         "third_party/BEHAVIOR-1K",
+        "third_party/Fenglong_EdenSim",
     ):
         assert f"path = {path}" in gitmodules
-    assert gitmodules.count("[submodule ") == 6
+    assert gitmodules.count("[submodule ") == 7
 
     bootstrap = (REPOSITORY_ROOT / "scripts/bootstrap_libero.sh").read_text(encoding="utf-8")
     supervisor = (REPOSITORY_ROOT / "scripts/supervise_services.sh").read_text(encoding="utf-8")

@@ -395,7 +395,8 @@ def run_program(
 
                 ik_providers = {
                     "mink": TracedProvider(
-                        TabletopS2IKProvider(TabletopS2Kinematics(adapter.native_env.model)),
+                        TabletopS2IKProvider(TabletopS2Kinematics(adapter.native_env.model),
+                                            encoder_qpos=adapter.encoder_qpos),
                         recorder,
                         "mink",
                     ),

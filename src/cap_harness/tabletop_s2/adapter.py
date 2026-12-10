@@ -17,9 +17,12 @@ apply, without ever trusting a policy-reported stage label.
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Callable, Mapping
 import importlib
 import math
+import os
+import subprocess
 import sys
 from pathlib import Path
 from types import MappingProxyType
@@ -51,6 +54,7 @@ from cap_harness.tabletop_s2.codec import (
 )
 from cap_harness.tabletop_s2.kinematics import (
     LIFTER_JOINT_NAMES,
+    LIFTER_COMMAND_LIMIT_RAD,
     TabletopS2Kinematics,
     quaternion_wxyz_from_matrix,
     wrap_angle,
@@ -90,6 +94,22 @@ TORSO_PITCH_MAX_RAD = math.radians(30.0)
 RIGHT_PARK_TOL_RAD = 0.02
 PICK_LIFT_MIN_M = 0.100
 REGRASP_LIFT_MIN_M = 0.075
+STABLE_SEAT_SAMPLES = 3
+PINNED_SHA = "1be936f11fb360b43f782a42ac27fdb87c2aa2e9"
+
+
+def verify_runtime(root: Path) -> None:
+    overrides = sorted(key for key in os.environ if key.startswith("COAP_"))
+    if overrides:
+        raise RuntimeError(f"Tabletop S2 forbids runtime overrides: {', '.join(overrides)}")
+
+    def git(*args: str) -> str:
+        return subprocess.check_output(
+            ["git", "--no-optional-locks", "-C", str(root), *args], text=True
+        ).strip()
+
+    if git("rev-parse", "HEAD") != PINNED_SHA or git("status", "--porcelain", "--untracked-files=all"):
+        raise RuntimeError(f"Tabletop S2 requires a clean upstream checkout at {PINNED_SHA}")
 
 
 def _load_runtime(root: Path):
@@ -182,6 +202,8 @@ class TabletopS2Adapter:
             if self._fixed_replicate is not None
             else int(seed) % 3
         )
+        if self._plant_factory is None:
+            verify_runtime(self._root)
         runtime = self._load_runtime()
         if self._plant_factory is not None:
             plant = self._plant_factory(metadata.case, replicate, self._sensors)
@@ -205,10 +227,23 @@ class TabletopS2Adapter:
         self._peak_lifter_sum_rad = 0.0
         self._peak_right_park_error_rad = 0.0
         self._base_odom = np.zeros(3)
+        self._audit_active = False
+        self._strict_contact_peak = 0.0
+        self._base_motion_mm = 0.0
+        self._base_yaw_delta_rad = 0.0
+        self._rotary_streak = 0
+        self._rotary_ref_ok = False
         if self._fixed_base:
             self._park_right_arm()
             self._initial_disk_z = float(plant.data.body("workpiece").xpos[2])
         self._sample_cursor = len(plant.audit.poses)
+        self._audit_active = True
+        self._base_initial = np.asarray(plant.base_true, dtype=float).copy()
+        self._lifter_indices = [int(plant.model.joint(n).qposadr[0]) for n in LIFTER_JOINT_NAMES]
+        self._right_indices = [int(plant.model.joint(n).qposadr[0]) for n in RIGHT_ARM_JOINTS]
+        self._floor_geom = int(plant.model.geom("floor").id)
+        if self._fixed_base:
+            self._audit_fixed_tick()
         self.success_diagnostics = {}
         self.success_observed_step = None
         return self.get_observation()
@@ -313,7 +348,7 @@ class TabletopS2Adapter:
         return MappingProxyType(metadata.to_manifest_record())
 
     def get_controller_metadata(self) -> Mapping[str, object]:
-        plant = self._require_plant()
+        self._require_plant()
         return MappingProxyType(
             {
                 "embodiment": self.embodiment,
@@ -325,7 +360,6 @@ class TabletopS2Adapter:
                 "gripper_convention": "0=closed, 1=open",
                 "base_frame": self.BASE_FRAME,
                 "sensors": self._sensors,
-                "replicate": getattr(plant, "replicate", None),
                 "horizon": self.horizon,
             }
         )
@@ -344,6 +378,18 @@ class TabletopS2Adapter:
             timestamp_s=float(frame["t"]),
         )
 
+    def encoder_qpos(self, proprioception=None) -> np.ndarray:
+        """Calibrated robot configuration with only encoder channels overwritten."""
+        plant = self._require_plant()
+        prop = (
+            self._runtime[1].get_proprioception(plant)
+            if proprioception is None else proprioception
+        )
+        qpos = plant.model.key("installed").qpos.copy()
+        for name, value in zip(prop["joint_names"], prop["qpos"]):
+            qpos[plant.model.joint(name).qposadr[0]] = float(value)
+        return qpos
+
     def _robot_state(self) -> RobotState:
         plant = self._require_plant()
         prop = self._runtime[1].get_proprioception(plant)
@@ -353,9 +399,7 @@ class TabletopS2Adapter:
         qd = np.array([prop["qvel"][index[n]] for n in LEFT_JOINT_NAMES], dtype=np.float64)
         # Public TCP pose = joint-encoder forward kinematics through the calibrated
         # model. The simulator site read stays scorer-internal (god channel).
-        qpos = np.asarray(plant.data.qpos, dtype=np.float64).copy()
-        for name, value in zip(names, prop["qpos"]):
-            qpos[plant.model.joint(name).qposadr[0]] = float(value)
+        qpos = self.encoder_qpos(prop)
         eef = matrix_to_pose(self._kinematics.tcp_pose(qpos), frame=self.BASE_FRAME)
         jaw = float(prop["jaw_position_m"])
         return RobotState(
@@ -385,26 +429,43 @@ class TabletopS2Adapter:
     # ------------------------------------------------------------------ advance + success latch
     def _advance(self, ticks: int) -> None:
         plant = self._require_plant()
-        plant.advance(int(ticks))
-        self._after_advance()
+        if self._fixed_base and self._audit_active:
+            for _ in range(int(ticks)):
+                plant.advance(1)
+                self._audit_fixed_tick()
+                self._after_advance()
+        else:
+            plant.advance(int(ticks))
+            if self._audit_active:
+                self._after_advance()
+
+    def _audit_fixed_tick(self) -> None:
+        import mujoco
+
+        plant = self._require_plant()
+        data, audit = plant.data, plant.audit
+        self._peak_lifter_sum_rad = max(
+            self._peak_lifter_sum_rad, abs(float(np.sum(data.qpos[self._lifter_indices])))
+        )
+        right_error = np.max(np.abs(data.qpos[self._right_indices] - RIGHT_PARK_RAD))
+        self._peak_right_park_error_rad = max(self._peak_right_park_error_rad, float(right_error))
+        base_delta = np.asarray(plant.base_true, dtype=float) - self._base_initial
+        self._base_motion_mm = max(self._base_motion_mm, 1000.0 * float(np.linalg.norm(base_delta[:2])))
+        self._base_yaw_delta_rad = max(self._base_yaw_delta_rad, abs(float(base_delta[2])))
+        a, b = data.contact.geom[:data.ncon].T
+        # Keep the upstream classification of unexpected contact, without its
+        # 0.1 N recording floor or coarser sampling interval.
+        hit = ((audit.tool[a] & audit.fixed[b]) | (audit.fixed[a] & audit.tool[b])
+               | (audit.arm_side[a] * audit.arm_side[b] < 0)
+               | ((a == self._floor_geom) & (audit.arm_side[b] != 0))
+               | ((b == self._floor_geom) & (audit.arm_side[a] != 0)))
+        load = np.empty(6)
+        for index in np.flatnonzero(hit):
+            mujoco.mj_contactForce(plant.model, data, int(index), load)
+            self._strict_contact_peak = max(self._strict_contact_peak, float(load[0]))
 
     def _after_advance(self) -> None:
         plant = self._require_plant()
-        # Episode-wide measured posture peaks (torso pitch, right-arm park): the
-        # benchmark's hard limits apply to the measured state, so they are tracked at
-        # every advance, not sampled once at scoring time.
-        lifter = np.array(
-            [plant.data.qpos[plant.model.joint(n).qposadr[0]] for n in LIFTER_JOINT_NAMES]
-        )
-        self._peak_lifter_sum_rad = max(self._peak_lifter_sum_rad, abs(float(np.sum(lifter))))
-        if self._fixed_base:
-            right = np.array(
-                [plant.data.qpos[plant.model.joint(n).qposadr[0]] for n in RIGHT_ARM_JOINTS]
-            )
-            self._peak_right_park_error_rad = max(
-                self._peak_right_park_error_rad,
-                float(np.max(np.abs(right - np.asarray(RIGHT_PARK_RAD, dtype=np.float64)))),
-            )
         if self._rotary_ok:
             self._sample_cursor = len(plant.audit.poses)
             return
@@ -420,9 +481,11 @@ class TabletopS2Adapter:
             P = np.asarray(audit.poses[i], dtype=np.float64)
             held = bool(audit.held[i]) if i < len(audit.held) else False
             if held:
+                self._rotary_streak = 0
                 continue
             scene_pose = friction_world.scene_frame(plant, P) if hasattr(friction_world, "scene_frame") else P
             if float(np.linalg.norm(scene_pose[:3, 3] - rotary_pose[:3, 3])) > ROTARY_LATCH_RADIUS_M:
+                self._rotary_streak = 0
                 continue
             previous = np.asarray(audit.poses[i - 1], dtype=np.float64) if i >= 1 else None
             qpos = audit.qpos[i] if i < len(getattr(audit, "qpos", ())) else None
@@ -433,7 +496,15 @@ class TabletopS2Adapter:
                 )
             except Exception as exc:  # noqa: BLE001 - scoring never breaks stepping
                 self.success_diagnostics.setdefault("rotary_errors", []).append(repr(exc))
+                self._rotary_streak = 0
                 continue
+            self._rotary_ref_ok |= bool(ok)
+            if self._fixed_base:
+                support = audit.forces[i]
+                valid = (ok and bool(evidence.get("in_window")) and bool(evidence.get("at_rest"))
+                         and not np.any(support[1:3] > 0.0) and support[3] > 0.0)
+                self._rotary_streak = self._rotary_streak + 1 if valid else 0
+                ok = self._rotary_streak >= STABLE_SEAT_SAMPLES
             if ok:
                 self._rotary_ok = True
                 self._rotary_latch_index = i
@@ -441,19 +512,19 @@ class TabletopS2Adapter:
                 break
         self._sample_cursor = count
 
-    def _score_seat(self, name: str) -> tuple[bool, dict[str, Any] | None]:
+    def _score_seat(self, name: str, index: int = -1) -> tuple[bool, dict[str, Any] | None]:
         plant = self._require_plant()
         audit = plant.audit
         if len(audit.poses) < 2:
             return False, None
-        P = np.asarray(audit.poses[-1], dtype=np.float64)
-        previous = np.asarray(audit.poses[-2], dtype=np.float64)
-        held = bool(audit.held[-1]) if len(audit.held) else False
-        qpos = audit.qpos[-1] if len(getattr(audit, "qpos", ())) else None
+        P = np.asarray(audit.poses[index], dtype=np.float64)
+        previous = np.asarray(audit.poses[index - 1], dtype=np.float64)
+        held = bool(audit.held[index]) if len(audit.held) else False
+        qpos = audit.qpos[index] if len(getattr(audit, "qpos", ())) else None
         try:
             return self._runtime[2].seat_check(
                 plant, name, P, previous=previous, held=held,
-                t=float(audit.time[-1]), qpos=qpos,
+                t=float(audit.time[index]), qpos=qpos,
             )
         except Exception as exc:  # noqa: BLE001
             self.success_diagnostics.setdefault(f"{name}_errors", []).append(repr(exc))
@@ -470,23 +541,47 @@ class TabletopS2Adapter:
         self._settle(0.4)
         if not self._rotary_ok:
             self._after_advance()
-        spindle_ok, spindle_evidence = self._score_seat("spindle")
+        spindle_ref_ok, spindle_evidence = self._score_seat("spindle")
+        spindle_ok = spindle_ref_ok
+        if self._fixed_base:
+            audit = self._plant.audit
+            spindle_ok = spindle_ok and len(audit.poses) > STABLE_SEAT_SAMPLES
+            for index in range(-STABLE_SEAT_SAMPLES, 0):
+                if not spindle_ok or audit.held[index]:
+                    spindle_ok = False
+                    break
+                support = audit.forces[index]
+                if np.any(support[1:3] > 0.0) or support[4] <= 0.0:
+                    spindle_ok = False
+                    break
+                ok, evidence = self._score_seat("spindle", index)
+                spindle_ok = ok and bool(evidence and evidence.get("at_rest"))
         rotary_ok = bool(self._rotary_ok)
         pick_lift, regrasp_lift = self._lift_metrics()
         contact = self._station_contact_peak()
         base_move = self._base_move_mm()
         fixed = bool(self._fixed_base)
         contact_ok = contact == 0.0 if fixed else contact <= 1.0
-        base_ok = base_move == 0.0 if fixed else True
+        base_ok = (base_move == 0.0 and self._base_yaw_delta_rad == 0.0) if fixed else True
         pick_ok = pick_lift >= PICK_LIFT_MIN_M
         regrasp_ok = regrasp_lift >= REGRASP_LIFT_MIN_M
         # Measured posture limits (fixed-robot spec, section 2.2): torso pitch hard
         # ceiling and the parked right arm, both checked on the episode-wide peak.
         torso_peak_deg = math.degrees(self._peak_lifter_sum_rad)
         right_peak = float(self._peak_right_park_error_rad)
-        torso_ok = torso_peak_deg <= math.degrees(TORSO_PITCH_MAX_RAD) + 1e-3
+        torso_ok = self._peak_lifter_sum_rad <= TORSO_PITCH_MAX_RAD
         right_ok = right_peak <= RIGHT_PARK_TOL_RAD
+        strict = bool(
+            rotary_ok and spindle_ok and pick_ok and regrasp_ok and contact_ok
+            and base_ok and torso_ok and right_ok
+        )
         self.success_diagnostics = {
+            "strict_score": strict if fixed else bool(rotary_ok and spindle_ok),
+            "reference_seats": {"rotary": self._rotary_ref_ok, "spindle": spindle_ref_ok},
+            "torso_ok": torso_ok,
+            "right_park_ok": right_ok,
+            "contact_ok": contact_ok,
+            "base_ok": base_ok,
             "rotary": rotary_ok,
             "spindle": bool(spindle_ok),
             "pick_lift_m": round(pick_lift, 4),
@@ -505,10 +600,7 @@ class TabletopS2Adapter:
         if fixed:
             # Fixed-robot benchmark: all seven predicates must hold (zero contact, zero
             # base move, torso pitch within 30 deg, right arm parked).
-            return bool(
-                rotary_ok and spindle_ok and pick_ok and regrasp_ok and contact_ok
-                and base_ok and torso_ok and right_ok
-            )
+            return strict
         return bool(rotary_ok and spindle_ok)
 
     def _lift_metrics(self) -> tuple[float, float]:
@@ -520,22 +612,27 @@ class TabletopS2Adapter:
         seats = self._seats or {}
         rotary = seats.get("rotary")
         rotary_z = float(np.asarray(rotary.pose, float)[2, 3]) if rotary is not None else 0.0
-        base = np.asarray(getattr(plant, "base_true", np.zeros(3)), float)
         pick = 0.0
         regrasp = 0.0
+        pick_samples: deque[float] = deque(maxlen=STABLE_SEAT_SAMPLES)
+        regrasp_samples: deque[float] = deque(maxlen=STABLE_SEAT_SAMPLES)
         for index, pose in enumerate(audit.poses):
             held = bool(audit.held[index]) if index < len(audit.held) else False
+            regrasp_phase = self._rotary_latch_index is not None and index >= self._rotary_latch_index
+            samples = regrasp_samples if regrasp_phase else pick_samples
             if not held:
+                samples.clear()
                 continue
-            z_robot = float(np.asarray(pose, float)[2, 3])
-            if np.any(base):
-                z_scene = (self._pose2(*base) @ np.asarray(pose, float))[2, 3]
+            z_scene = float(np.asarray(pose, float)[2, 3])
+            initial_z = rotary_z if regrasp_phase else float(self._initial_disk_z)
+            samples.append(z_scene - initial_z)
+            if self._fixed_base and len(samples) < samples.maxlen:
+                continue
+            height = min(samples) if self._fixed_base else samples[-1]
+            if regrasp_phase:
+                regrasp = max(regrasp, height)
             else:
-                z_scene = z_robot
-            if self._rotary_latch_index is None or index < self._rotary_latch_index:
-                pick = max(pick, z_scene - float(self._initial_disk_z))
-            else:
-                regrasp = max(regrasp, z_scene - rotary_z)
+                pick = max(pick, height)
 
         return pick, regrasp
 
@@ -550,12 +647,16 @@ class TabletopS2Adapter:
     def _station_contact_peak(self) -> float:
         if self._plant is None:
             return 0.0
+        if self._fixed_base:
+            return self._strict_contact_peak
         strikes = getattr(getattr(self._plant, "audit", None), "station_strikes", {}) or {}
         return float(max((float(v[0]) for v in strikes.values()), default=0.0))
 
     def _base_move_mm(self) -> float:
         if self._plant is None:
             return 0.0
+        if self._fixed_base:
+            return self._base_motion_mm
         moves = getattr(self._plant, "chassis_moves", []) or []
         total = 0.0
         for record in moves:
@@ -873,16 +974,22 @@ class TabletopS2Adapter:
                     error=ApiError(ErrorCode.INVALID_REQUEST, "lifter targets must be finite"),
                 )
             desired = None
-        if abs(float(np.sum(targets))) > TORSO_PITCH_MAX_RAD + 1e-6:
+        if abs(float(np.sum(targets))) > LIFTER_COMMAND_LIMIT_RAD:
             return ExecutionResult(
                 ok=False, steps_executed=0,
                 error=ApiError(
                     ErrorCode.INVALID_REQUEST,
                     f"torso pitch |sum(lifter)|={np.degrees(abs(float(np.sum(targets)))):.1f} deg "
-                    f"exceeds the {np.degrees(TORSO_PITCH_MAX_RAD):.0f} deg limit",
+                    f"exceeds the {np.degrees(LIFTER_COMMAND_LIMIT_RAD):.1f} deg command limit",
                 ),
             )
         actuators = [plant.model.actuator(f"s2_{name}").id for name in LIFTER_JOINT_NAMES]
+        limits = plant.model.actuator_ctrlrange[actuators]
+        if np.any(targets < limits[:, 0]) or np.any(targets > limits[:, 1]):
+            return ExecutionResult(
+                ok=False, steps_executed=0,
+                error=ApiError(ErrorCode.INVALID_REQUEST, "lifter target exceeds an actuator range"),
+            )
         for actuator, value in zip(actuators, targets):
             plant.set_controls(int(actuator), float(value))
         steps = 0
@@ -908,12 +1015,44 @@ class TabletopS2Adapter:
             diagnostics={"lifter_targets": targets.tolist(), "torso_height_m": self._torso_height(plant.data.qpos)},
         )
 
+    def move_observed(
+        self, target_pose: Pose, points: np.ndarray, *, linear: bool,
+        payload_pose: Pose | None, max_steps: int, check_clearance: bool,
+    ) -> ExecutionResult:
+        """Execute through the Gate drivers seeded by calibrated encoder state."""
+        from cap_harness.geometry import pose_to_matrix
+        from cap_harness.tabletop_s2.drivers import FixedRobotDrivers
+
+        plant = self._require_plant()
+        driver = FixedRobotDrivers(self)
+        driver.public_qpos = self.encoder_qpos()
+        driver.max_steps = max_steps
+        holding = payload_pose is not None
+        if holding:
+            pose = pose_to_matrix(payload_pose)
+            offset = int(plant.model.joint("workpiece_free").qposadr[0])
+            driver.public_qpos[offset:offset + 3] = pose[:3, 3]
+            driver.public_qpos[offset + 3:offset + 7] = payload_pose.quaternion_wxyz
+        driver.planner.use_observed_scene(points, driver.public_qpos, holding=holding)
+        target = pose_to_matrix(target_pose)
+        if linear:
+            driver.move_line_10dof(target, holding=holding, check_clearance=check_clearance)
+        else:
+            driver.transit(target, holding=holding)
+        if driver.execution is not None:
+            return driver.execution
+        return ExecutionResult(
+            ok=False, steps_executed=0,
+            error=ApiError(ErrorCode.IK_FAILED, "no admissible 10-DoF motion within the requested budget"),
+        )
+
     def execute_synchronized(
         self,
         waypoints: np.ndarray,
         *,
         settle_tolerance_rad: float | None = None,
         on_tick: Callable[[np.ndarray], None] | None = None,
+        max_steps: int | None = None,
     ) -> ExecutionResult:
         """Adapter-internal 10-DoF synchronized trajectory: 7 left-arm joints + 3 lifter joints.
 
@@ -926,6 +1065,8 @@ class TabletopS2Adapter:
         path = np.asarray(waypoints, dtype=np.float64)
         if path.ndim != 2 or path.shape[1] != 10 or path.shape[0] == 0:
             raise ValueError("execute_synchronized expects an (N, 10) waypoint array")
+        if not np.all(np.isfinite(path)):
+            raise ValueError("synchronized waypoints must be finite")
         lifter_actuators = [
             int(plant.model.actuator(f"s2_{name}").id) for name in LIFTER_JOINT_NAMES
         ]
@@ -956,7 +1097,7 @@ class TabletopS2Adapter:
         )
         monitor = TrajectorySettleMonitor(error, base_steps=8, max_steps=24, progress_window=4)
         while error > tolerance:
-            if monitor.should_stop_for_stall():
+            if monitor.should_stop_for_stall() or (max_steps is not None and steps >= max_steps):
                 break
             advance_period(target)
             steps += 1

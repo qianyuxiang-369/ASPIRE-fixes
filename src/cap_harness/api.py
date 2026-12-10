@@ -1305,6 +1305,66 @@ class CapApi:
             final_errors={arm: error_rad},
         )
 
+    def tabletop_s2_move_line(
+        self,
+        target_pose: Pose | Mapping[str, Any],
+        *,
+        payload_pose: Pose | Mapping[str, Any] | None = None,
+        max_steps: int = 120,
+        check_clearance: bool = True,
+    ) -> ExecutionResult:
+        """Follow a Cartesian line with synchronized arm/lifter commands.
+
+        Poses are in base_link. Supply the observed or estimated current casting
+        pose when carrying. Set check_clearance=False only for intended contact
+        segments (grasp or seating); the evaluator still checks their contacts.
+        """
+        return self._tabletop_s2_move(
+            target_pose, payload_pose, max_steps, linear=True, check_clearance=check_clearance
+        )
+
+    def tabletop_s2_transit(
+        self,
+        target_pose: Pose | Mapping[str, Any],
+        *,
+        payload_pose: Pose | Mapping[str, Any] | None = None,
+        max_steps: int = 120,
+    ) -> ExecutionResult:
+        """Transfer with 10-DoF RRT using RGB-D obstacles and an optional observed payload pose."""
+        return self._tabletop_s2_move(
+            target_pose, payload_pose, max_steps, linear=False, check_clearance=True
+        )
+
+    def _tabletop_s2_move(self, target, payload, max_steps, *, linear, check_clearance):
+        try:
+            target = pose_from_mapping(target) if isinstance(target, Mapping) else target
+            payload = pose_from_mapping(payload) if isinstance(payload, Mapping) else payload
+            if not isinstance(target, Pose) or target.frame != "base_link":
+                raise ValueError("target_pose must be a base_link pose")
+            if payload is not None and (not isinstance(payload, Pose) or payload.frame != "base_link"):
+                raise ValueError("payload_pose must be a base_link pose")
+            if isinstance(max_steps, bool) or not isinstance(max_steps, int) or max_steps < 1:
+                raise ValueError("max_steps must be a positive integer")
+            if type(check_clearance) is not bool:
+                raise ValueError("check_clearance must be a bool")
+            remaining = getattr(self._recorder, "max_steps", None)
+            if remaining is not None:
+                max_steps = min(max_steps, remaining - self._recorder.step_count)
+            if max_steps < 1:
+                raise ValueError("episode motion budget exhausted")
+            points = self._planning_scene().point_cloud.points if check_clearance else np.empty((0, 3))
+            result = self._adapter.move_observed(
+                target, points, linear=linear, payload_pose=payload,
+                max_steps=max_steps, check_clearance=check_clearance,
+            )
+        except (TypeError, ValueError) as exc:
+            return ExecutionResult(
+                ok=False, steps_executed=0, error=ApiError(ErrorCode.INVALID_REQUEST, str(exc))
+            )
+        if self._recorder is not None:
+            self._recorder.step_count += result.steps_executed
+        return self._validate_pose_execution(result, target, 0.01, "primary") if result.ok else result
+
     def move_to_pose(
         self,
         target_pose: Pose | Mapping[str, Any],
@@ -1330,6 +1390,9 @@ class CapApi:
                 steps_executed=0,
                 error=ApiError(ErrorCode.INVALID_REQUEST, str(exc)),
             )
+        if self._embodiment == "tabletop_s2" and strategy is None:
+            result = self.tabletop_s2_transit(target_pose, max_steps=max_steps)
+            return self._validate_pose_execution(result, target_pose, tolerance, arm) if result.ok else result
         plan = self._stage(
             "plan_motion",
             self.plan_motion,
@@ -1590,6 +1653,15 @@ class CapApi:
                     layer="extension",
                     capability=capability,
                     public=True,
+                )
+        if self._embodiment == "tabletop_s2":
+            for name, function in (
+                ("move_line_10dof", self.tabletop_s2_move_line),
+                ("transit_10dof", self.tabletop_s2_transit),
+            ):
+                registry.register(
+                    function, name=f"tabletop_s2.{name}", layer="extension",
+                    capability="execution", public=True,
                 )
         if self._embodiment == "robocasa365":
             # Composed at the API layer (needs IK + motion execution), exposed

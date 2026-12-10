@@ -38,9 +38,10 @@ sys.path.insert(0, str(ROOT))
 from cap_harness.contracts import Trajectory  # noqa: E402
 from cap_harness.tabletop_s2 import TabletopS2Adapter, TabletopS2TaskRegistry  # noqa: E402
 from cap_harness.tabletop_s2.codec import LEFT_JOINT_NAMES  # noqa: E402
+from cap_harness.tabletop_s2.kinematics import LIFTER_JOINT_NAMES  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from transit_planner import TransitPlanner  # noqa: E402
+from cap_harness.tabletop_s2.transit_planner import TransitPlanner  # noqa: E402
 
 GRASP_PITCH_DEG = 30.0
 GRASP_AZIMUTH_DEG = -30.0
@@ -113,17 +114,6 @@ class ScriptedPolicy:
     def current_joints(self) -> np.ndarray:
         return np.asarray(self.ad.get_robot_state().joint_positions["primary"], dtype=np.float64)
 
-    def execute_path(self, path) -> bool:
-        """Execute joint-space waypoints, resampled at <=0.08 rad per control step."""
-        waypoints = [np.asarray(path[0], dtype=np.float64)]
-        for a, b in zip(path[:-1], path[1:]):
-            a = np.asarray(a, dtype=np.float64)
-            b = np.asarray(b, dtype=np.float64)
-            count = max(2, int(np.ceil(float(np.max(np.abs(b - a))) / 0.08)))
-            for k in range(1, count + 1):
-                waypoints.append(a + (b - a) * (k / count))
-        return self.execute(np.asarray(waypoints))
-
     def plan_and_execute(self, T_target_scene: np.ndarray, *, holding: bool) -> bool:
         plant = self.ad.native_env
         T_base = scene_to_base(self.ad, T_target_scene)
@@ -133,14 +123,18 @@ class ScriptedPolicy:
             return False
         base_qpos = np.asarray(plant.data.qpos, dtype=np.float64).copy()
         self.planner.sync_mocap(plant.data)
-        path = self.planner.plan(self.current_joints(), q_goal, base_qpos, holding=holding)
+        lifter = np.array([base_qpos[plant.model.joint(n).qposadr[0]] for n in LIFTER_JOINT_NAMES])
+        start = np.concatenate((self.current_joints(), lifter))
+        goal = np.concatenate((q_goal, lifter))
+        path = self.planner.plan(start, goal, base_qpos, holding=holding, lock_lifter=True)
         if path is None:
             print(f"  plan_and_execute: no collision-free path "
                   f"({self.planner.collision_checks} checks)", flush=True)
             return False
         print(f"  plan_and_execute: {len(path)} waypoints, "
               f"{self.planner.collision_checks} collision checks", flush=True)
-        return self.execute_path(path)
+        dense = self.planner.densify(path, base_qpos, holding=holding)
+        return self.execute(np.asarray(dense)[:, :7])
 
     def ik(self, T_base: np.ndarray) -> np.ndarray | None:
         plant = self.ad.native_env

@@ -18,7 +18,7 @@ def test_topology_loads_and_is_internally_consistent() -> None:
     # Every venv basename follows the canonical `.venv-` prefix.
     prefix = topo["venv_prefix"]
     for spec in {**topo["simulators"], **topo["providers"]}.values():
-        assert spec["venv"].startswith(prefix)
+        assert Path(spec["venv"]).name.startswith(prefix)
 
     # Provider ports are unique and cover the required acceptance set.
     ports = [p["port"] for p in topo["providers"].values()]

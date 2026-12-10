@@ -18,9 +18,9 @@ from cap_harness.yam_real.recorder import YamEpisodeRecorder
 from cap_harness.yam_real.station import build_sim_station
 
 
-def _station():
+def _station(*, with_camera=True):
     try:
-        return build_sim_station(with_camera=True, realtime=True)
+        return build_sim_station(with_camera=with_camera, realtime=True)
     except Exception as exc:  # pragma: no cover - depends on optional deps
         pytest.skip(f"synthetic station unavailable: {exc}")
 
@@ -31,7 +31,8 @@ def test_samples_continuously_while_nothing_is_commanded(tmp_path):
     This is the whole point of the port. Under the old command-boundary
     recording, an idle second produced zero frames.
     """
-    env = _station()
+    # This tests the telemetry cadence independently of EGL warmup.
+    env = _station(with_camera=False)
     recorder = YamEpisodeRecorder(tmp_path / "raw", fps=30)
     try:
         recorder.start(env)
@@ -80,7 +81,8 @@ def test_action_stream_follows_commands_not_measurements(tmp_path):
     measured pose -- an episode asserting the policy commanded exactly where the
     arm already was, which trains nothing.
     """
-    env = _station()
+    # This tests the telemetry cadence independently of EGL warmup.
+    env = _station(with_camera=False)
     recorder = YamEpisodeRecorder(tmp_path / "raw", fps=30)
     try:
         recorder.start(env)

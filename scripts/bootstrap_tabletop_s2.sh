@@ -17,7 +17,7 @@ PINNED_SHA=1be936f11fb360b43f782a42ac27fdb87c2aa2e9
 
 command -v uv >/dev/null || { printf 'error: uv is required\n' >&2; exit 1; }
 
-if [[ ! -d "$CLONE/.git" ]]; then
+if [[ ! -e "$CLONE/.git" ]]; then
   command -v gh >/dev/null || {
     printf 'error: %s is missing and gh is required to clone the private simulator checkout\n' "$CLONE" >&2
     exit 1
@@ -26,9 +26,14 @@ if [[ ! -d "$CLONE/.git" ]]; then
   gh repo clone Pyromind-Dynamics/Fenglong_EdenSim "$CLONE" -- --branch "$BRANCH"
 fi
 
+if [[ -n "$(git -C "$CLONE" status --porcelain --untracked-files=all)" ]]; then
+  printf 'error: upstream working tree is dirty\n' >&2
+  exit 1
+fi
+
 # Lock the checkout to the pinned commit: the harness mount points (suites, scene,
 # evaluators) are calibrated against this exact tree.
-git -C "$CLONE" fetch --all --quiet
+git -C "$CLONE" cat-file -e "$PINNED_SHA^{commit}" || git -C "$CLONE" fetch --all --quiet
 git -C "$CLONE" checkout --quiet --detach "$PINNED_SHA"
 if [[ "$(git -C "$CLONE" rev-parse HEAD)" != "$PINNED_SHA" ]]; then
   printf 'error: %s is not at the pinned commit %s\n' "$CLONE" "$PINNED_SHA" >&2

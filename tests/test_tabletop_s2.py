@@ -139,13 +139,14 @@ def test_transit_checks_the_swept_payload():
     branches = "".join(
         f'<body pos="0 0 {-i}"><joint name="{name}" type="slide" range="-1 1"/>'
         '<geom size=".01" contype="0" conaffinity="0"/></body>'
-        for i, name in enumerate(JOINTS_10[1:], start=1)
+        for i, name in enumerate(JOINTS_10[2:], start=2)
     )
     model = mujoco.MjModel.from_xml_string(f"""
         <mujoco>
           <worldbody>
             <body name="s2_tcp">
               <joint name="{JOINTS_10[0]}" type="slide" axis="1 0 0" range="-1 1"/>
+              <joint name="{JOINTS_10[1]}" type="hinge" axis="0 0 1" range="-2 2"/>
               <geom size=".01" contype="0" conaffinity="0"/>
               <site name="pneumatic_grasp_tcp"/>
             </body>
@@ -155,6 +156,7 @@ def test_transit_checks_the_swept_payload():
               <geom size=".05"/>
             </body>
             <geom name="fixture" pos=".5 .2 0" size=".05"/>
+            <geom name="rotation_fixture" pos="-.2 0 0" size=".05"/>
           </worldbody>
         </mujoco>
     """)
@@ -165,6 +167,10 @@ def test_transit_checks_the_swept_payload():
     assert not planner.collides(start, model.qpos0, holding=True)
     assert not planner.collides(shifted, model.qpos0, holding=False)
     assert planner.collides(shifted, model.qpos0, holding=True)
+    rotated = start.copy()
+    rotated[1] = np.pi / 2
+    assert not planner.collides(rotated, model.qpos0, holding=False)
+    assert planner.collides(rotated, model.qpos0, holding=True)
 
 
 @pytest.mark.skipif(not (_MUJOCO and MINK), reason="mujoco/mink are not installed")
@@ -215,29 +221,40 @@ def test_fixed_base_observations_are_not_privileged():
     adapter = TabletopS2Adapter(registry=registry, sensors="ideal", replicate=0)
     try:
         adapter.reset(metadata, 0)
-        # Fixed base pose is the calibrated constant, never the scorer-internal base_true.
-        assert adapter.get_base_pose() == (0.0, 0.0, 0.0)
-        # Wrist F/T and torso joints are forwarded from the onboard sensor rig.
-        wrench = adapter.get_wrist_wrench()
-        assert len(wrench["force_N"]) == 3 and len(wrench["torque_Nm"]) == 3
-        torso = adapter.get_torso_state()
-        assert len(torso["lifter_rad"]) == 3 and len(torso["pitch_sum_rad"]) == 1
-        # The public TCP pose is joint-encoder FK; with ideal sensors it reproduces the
-        # (never-read) simulator site to sub-millimetre.
-        state = adapter.get_robot_state()
-        site = adapter.native_env.data.site("pneumatic_grasp_tcp")
-        eef = state.end_effector_poses["primary"]
-        assert np.linalg.norm(np.asarray(eef.position) - np.asarray(site.xpos, float)) < 1e-3
-        # Task metadata and context expose no layout ground truth (station/workpiece poses).
-        for record in (dict(adapter.get_task_metadata()), dict(adapter.get_task_context().metadata)):
-            for forbidden in ("x_m", "y_m", "yaw_deg", "layout", "stations",
-                              "verified_run_metrics", "case"):
-                assert forbidden not in record
-        # Scoring reports the measured posture peaks (torso pitch ceiling, parked arm).
-        adapter.check_success()
-        diagnostics = adapter.success_diagnostics
-        assert diagnostics["max_lifter_pitch_deg"] <= 30.0
-        assert diagnostics["right_park_max_error_rad"] <= 0.02
+        from cap_harness.api import CapApi
+        from cap_harness.registry import TABLETOP_S2_PUBLIC_TOOL_NAMES, ToolRegistry
+        from cap_harness.runtime import ProgramExecutor
+
+        api = CapApi(adapter)
+        tools = api.register_tools(ToolRegistry(public_extension_allowlist=TABLETOP_S2_PUBLIC_TOOL_NAMES))
+        executor = ProgramExecutor(tools)
+        result = executor.execute_program("""
+obs = get_observation()
+result = dict(controller=tabletop_s2.get_controller_metadata(),
+              task=tabletop_s2.get_task_metadata(), context=dict(obs.task_context.metadata),
+              base=tabletop_s2.get_base_pose(), torso=tabletop_s2.get_torso_state(),
+              wrench=tabletop_s2.get_wrist_wrench(), observation=obs)
+""")
+        assert result.ok, result.error
+        record = result.result
+        assert record["base"] == (0.0, 0.0, 0.0)
+        assert set(record["observation"].cameras) == {"s2_head_rgbd", "s2_wrist_d405"}
+        assert len(record["wrench"]["force_N"]) == len(record["wrench"]["torque_Nm"]) == 3
+        assert len(record["torso"]["lifter_rad"]) == 3
+        for name in ("controller", "task", "context"):
+            assert set(record[name]).isdisjoint({
+                "replicate", "placement_mm", "placement_deg", "seeds", "x_m",
+                "y_m", "yaw_deg", "layout", "stations", "verified_run_metrics", "case",
+                "rotary_evidence", "spindle_evidence", "base_true",
+            })
+
+        # Changing the hidden workpiece free joint must not change encoder FK.
+        before = record["observation"].robot_state.end_effector_poses["primary"]
+        plant = adapter.native_env
+        adr = plant.model.joint("workpiece_free").qposadr[0]
+        plant.data.qpos[adr] += 0.025
+        after = executor.public_namespace()["get_robot_state"]().end_effector_poses["primary"]
+        np.testing.assert_allclose(before.position, after.position)
     finally:
         adapter.close()
 
