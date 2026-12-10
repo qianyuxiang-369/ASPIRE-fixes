@@ -17,6 +17,7 @@ may be attached for gate-side evidence collection.
 
 from __future__ import annotations
 import math
+import time
 
 from typing import Any
 
@@ -24,11 +25,14 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 from cap_harness.tabletop_s2.adapter import TORSO_PITCH_MAX_RAD, TabletopS2Adapter
+from cap_harness.errors import ApiError, ErrorCode
 from cap_harness.tabletop_s2.codec import LEFT_JOINT_NAMES
 from cap_harness.tabletop_s2.kinematics import (
     DEFAULT_POSITION_TOL_M, DEFAULT_ROTATION_TOL_RAD, LIFTER_COMMAND_LIMIT_RAD, LIFTER_JOINT_NAMES,
 )
-from cap_harness.tabletop_s2.transit_planner import TransitPlanner
+from cap_harness.tabletop_s2.transit_planner import (
+    PLANNING_TIMEOUT_S, PlanningDeadlineExceeded, TransitPlanner,
+)
 
 PITCH_PROBES_DEG = (18.0, 22.0, 25.0, 32.0, 0.0, -22.0)
 SLIDE_CANDIDATES_MM = ((35, 45), (45, 55), (25, 40), (15, 30))
@@ -99,6 +103,11 @@ class FixedRobotDrivers:
         self.public_qpos: np.ndarray | None = None
         self.max_steps: int | None = None
         self.execution = None
+        self.failure: ApiError | None = None
+
+    def _fail(self, code: ErrorCode, reason: str, message: str) -> bool:
+        self.failure = ApiError(code, message, details={"reason": reason})
+        return False
 
     def qpos(self) -> np.ndarray:
         if self.public_qpos is not None:
@@ -112,7 +121,8 @@ class FixedRobotDrivers:
 
     def execute(self, waypoints) -> bool:
         if self.max_steps is not None and len(waypoints) > self.max_steps:
-            return False
+            return self._fail(ErrorCode.PLANNING_FAILED, "step_budget_exceeded",
+                              "collision-checked trajectory exceeds the motion step budget")
         self.execution = self.ad.execute_synchronized(
             np.asarray(waypoints), on_tick=self.trace.tick if self.trace else None,
             max_steps=self.max_steps,
@@ -169,6 +179,7 @@ class FixedRobotDrivers:
         rejecting branch jumps > 0.06 rad per step (the documented Scene.line rule)."""
         from scipy.spatial.transform import Rotation, Slerp
 
+        self.execution = self.failure = None
         plant = self.ad.native_env
         T0 = self.current_tcp()
         distance = float(np.linalg.norm(T_target[:3, 3] - T0[:3, 3]))
@@ -192,11 +203,13 @@ class FixedRobotDrivers:
             if q is None:
                 print(f"  line: IK failed at {s:.2f} (dist {distance*1000:.0f} mm, "
                       f"rot {np.degrees(rotation_delta):.0f} deg)", flush=True)
-                return False
+                return self._fail(ErrorCode.IK_FAILED, "waypoint_ik_failed",
+                                  "10-DoF IK did not converge at a Cartesian waypoint")
             if float(np.max(np.abs(q - q_prev))) > MAX_JOINT_JUMP_RAD:
                 print(f"  line: branch jump {np.max(np.abs(q - q_prev)):.3f} rad at {s:.2f}",
                       flush=True)
-                return False
+                return self._fail(ErrorCode.PLANNING_FAILED, "ik_branch_jump",
+                                  "Cartesian waypoints changed IK branches")
             waypoints.append(q)
             q_prev = q
         base_qpos = self.qpos()
@@ -209,19 +222,25 @@ class FixedRobotDrivers:
         for q in waypoints[1:]:
             if not self.planner.valid(q):
                 print("  line: invalid joint or torso angle", flush=True)
-                return False
+                return self._fail(ErrorCode.PLANNING_FAILED, "invalid_joint_target",
+                                  "a Cartesian waypoint exceeds a joint or torso limit")
         if check_clearance:
             try:
-                waypoints = self.planner.densify(waypoints, base_qpos, holding=holding)
+                waypoints = self.planner.densify(waypoints, base_qpos, holding=holding,
+                                                 deadline=time.monotonic() + PLANNING_TIMEOUT_S)
+            except PlanningDeadlineExceeded as exc:
+                return self._fail(ErrorCode.TIMEOUT, "planning_timeout", str(exc))
             except ValueError as exc:
                 print(f"  line: clearance check failed: {exc}", flush=True)
-                return False
+                return self._fail(ErrorCode.PLANNING_FAILED, "clearance_check_failed",
+                                  "Cartesian line failed collision validation")
         if self.trace:
             self.trace.target = T_target
         return self.execute(waypoints)
 
     def transit(self, T_target: np.ndarray, *, holding: bool,
                 free_lifter: bool = True) -> bool:
+        self.execution = self.failure = None
         plant = self.ad.native_env
         base_qpos = self.qpos()
         lock_lifter = holding or not free_lifter
@@ -232,7 +251,7 @@ class FixedRobotDrivers:
             q10 = self.solve_10dof(T_target, free_lifter=True, strict=True)
         if q10 is None:
             print(f"  transit: target IK failed (locked lifter={lock_lifter})", flush=True)
-            return False
+            return self._fail(ErrorCode.IK_FAILED, "goal_ik_failed", "10-DoF IK did not converge")
         if lock_lifter:
             q10 = np.concatenate([q10[:7], self.current_lifter()])
         goal_qpos = base_qpos.copy()
@@ -247,32 +266,46 @@ class FixedRobotDrivers:
             (0.0002, 0.002) if holding else (DEFAULT_POSITION_TOL_M, DEFAULT_ROTATION_TOL_RAD)
         )
         if error_m > position_tol or error_rad > rotation_tol:
-            return False
+            return self._fail(ErrorCode.IK_FAILED, "goal_fk_mismatch", "IK output is outside the TCP tolerance")
         lifter_target = np.asarray(q10[7:10], float)
         if abs(float(np.sum(lifter_target))) > TORSO_PITCH_MAX_RAD + 1e-6:
             print(f"  transit: lifter sum {np.degrees(abs(float(np.sum(lifter_target)))):.1f} deg",
                   flush=True)
-            return False
+            return self._fail(ErrorCode.PLANNING_FAILED, "invalid_joint_target",
+                              "target exceeds the torso limit")
         if not self.planner.valid(q10):
             print(f"  transit: target invalid (torso sum "
                   f"{np.degrees(abs(float(np.sum(q10[7:10])))):.1f} deg)", flush=True)
-            return False
+            return self._fail(ErrorCode.PLANNING_FAILED, "invalid_joint_target",
+                              "target exceeds a joint or torso limit")
         if self.public_qpos is None:
             self.planner.sync_mocap(plant.data)
         # Plan and check in the full 10-DoF space; the executed frames are exactly the
         # densified frames the planner validated (no arm-path/lifter-interpolation split).
+        deadline = time.monotonic() + PLANNING_TIMEOUT_S
         path = self.planner.plan(
-            self.current_10dof(), q10, base_qpos, holding=holding, lock_lifter=lock_lifter
+            self.current_10dof(), q10, base_qpos, holding=holding, lock_lifter=lock_lifter, deadline=deadline
         )
         if path is None:
-            print(f"  transit: no collision-free 10-DoF path "
-                  f"({self.planner.collision_checks} checks)", flush=True)
-            return False
+            reason = self.planner.failure_reason or "no_path"
+            messages = {
+                "goal_in_collision": "10-DoF target configuration is in collision",
+                "start_in_collision": "10-DoF start configuration is in collision",
+                "invalid_joint_target": "10-DoF start or target configuration is invalid",
+                "no_path": "no collision-free 10-DoF path found within the search budget",
+                "planning_timeout": "10-DoF collision planning exceeded its wall-clock budget",
+            }
+            print(f"  transit: {reason} ({self.planner.collision_checks} checks)", flush=True)
+            code = ErrorCode.TIMEOUT if reason == "planning_timeout" else ErrorCode.PLANNING_FAILED
+            return self._fail(code, reason, messages[reason])
         try:
-            dense = self.planner.densify(path, base_qpos, holding=holding)
+            dense = self.planner.densify(path, base_qpos, holding=holding, deadline=deadline)
+        except PlanningDeadlineExceeded as exc:
+            return self._fail(ErrorCode.TIMEOUT, "planning_timeout", str(exc))
         except ValueError as exc:
             print(f"  transit: densify rejected: {exc}", flush=True)
-            return False
+            return self._fail(ErrorCode.PLANNING_FAILED, "clearance_check_failed",
+                              "10-DoF transit failed collision validation after resampling")
         print(f"  transit: {len(dense)} waypoints, dt={self.ad.control_period_s:.3f}s, "
               f"max increment={np.abs(np.diff(dense, axis=0)).max():.4f} rad", flush=True)
         if self.trace:

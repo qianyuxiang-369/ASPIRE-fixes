@@ -1043,7 +1043,7 @@ class TabletopS2Adapter:
             return driver.execution
         return ExecutionResult(
             ok=False, steps_executed=0,
-            error=ApiError(ErrorCode.IK_FAILED, "no admissible 10-DoF motion within the requested budget"),
+            error=driver.failure or ApiError(ErrorCode.EXECUTION_FAILED, "10-DoF motion did not start"),
         )
 
     def execute_synchronized(

@@ -15,6 +15,8 @@ The RRT is seeded (deterministic) and shortcut-smoothed.
 
 from __future__ import annotations
 
+import time
+
 import numpy as np
 from scipy.spatial import cKDTree
 
@@ -27,6 +29,16 @@ MEASURED_START_TOL_RAD = 1e-5
 ENV_CLEARANCE_M = 0.005
 SELF_CLEARANCE_M = 0.002
 PATH_RESOLUTION_RAD = 0.02
+PLANNING_TIMEOUT_S = 15.0
+
+
+class PlanningDeadlineExceeded(TimeoutError):
+    """The planning operation exhausted its wall-clock budget."""
+
+
+def _check_deadline(deadline: float | None) -> None:
+    if deadline is not None and time.monotonic() >= deadline:
+        raise PlanningDeadlineExceeded("10-DoF collision planning exceeded its wall-clock budget")
 
 
 class TransitPlanner:
@@ -47,22 +59,15 @@ class TransitPlanner:
         self._payload_relative = None
         self._payload_seed = None
         self.clearance_m = float(clearance_m)
-        self._robot = set()
-        for body_id in range(model.nbody):
-            name = model.body(body_id).name or ""
-            if (
-                name.startswith("s2_")
-                or name.startswith("L_")
-                or name.startswith("R_")
-                or name in (
-                    "carried_tool",
-                    "printed_adapter",
-                    "pneumatic_jaw_negative",
-                    "pneumatic_jaw_positive",
-                )
-            ):
+        base = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "base_link")
+        # Compact kinematic fixtures may give the controlled joints separate roots.
+        self._robot = ({base} if base >= 0 else
+                       {int(model.jnt_bodyid[model.joint(name).id]) for name in JOINTS_10})
+        for body_id in range(1, model.nbody):
+            if int(model.body_parentid[body_id]) in self._robot:
                 self._robot.add(body_id)
         self._collision_checks = 0
+        self.failure_reason: str | None = None
         self._observed = None
         self._pad_geoms = {i for i in range(model.ngeom)
                            if (model.geom(i).name or "").startswith(("vpad_negative", "vpad_positive"))}
@@ -195,17 +200,24 @@ class TransitPlanner:
         return False
 
     # ------------------------------------------------------------------ planning
-    def _segment_free(self, qa, qb, base_qpos, holding, resolution: float = PATH_RESOLUTION_RAD) -> bool:
+    def _checked_collision(self, q, base_qpos, holding, deadline):
+        _check_deadline(deadline)
+        hit = self.collides(q, base_qpos, holding=holding)
+        _check_deadline(deadline)
+        return hit
+
+    def _segment_free(self, qa, qb, base_qpos, holding, resolution: float = PATH_RESOLUTION_RAD,
+                      *, deadline: float | None = None) -> bool:
         distance = float(np.max(np.abs(np.asarray(qb) - np.asarray(qa))))
         steps = max(2, int(np.ceil(distance / resolution)))
         for k in range(1, steps + 1):
             q = np.asarray(qa) + (np.asarray(qb) - np.asarray(qa)) * (k / steps)
-            if not self.valid(q) or self.collides(q, base_qpos, holding=holding):
+            if not self.valid(q) or self._checked_collision(q, base_qpos, holding, deadline):
                 return False
         return True
 
     def densify(self, path, base_qpos, *, holding: bool,
-                resolution: float = PATH_RESOLUTION_RAD) -> list[np.ndarray]:
+                resolution: float = PATH_RESOLUTION_RAD, deadline: float | None = None) -> list[np.ndarray]:
         """Resample the path so every executed frame is a frame the planner validated."""
         out = [np.asarray(path[0], dtype=np.float64)]
         for a, b in zip(path[:-1], path[1:]):
@@ -214,7 +226,7 @@ class TransitPlanner:
             steps = max(1, int(np.ceil(float(np.max(np.abs(b - a))) / resolution)))
             for k in range(1, steps + 1):
                 q = a + (b - a) * (k / steps)
-                if not self.valid(q) or self.collides(q, base_qpos, holding=holding):
+                if not self.valid(q) or self._checked_collision(q, base_qpos, holding, deadline):
                     raise ValueError(f"densified frame collides / invalid at {k}/{steps}")
                 out.append(q)
         return out
@@ -222,21 +234,42 @@ class TransitPlanner:
     def plan(self, q_start, q_goal, base_qpos, *, holding: bool = False,
              lock_lifter: bool = False,
              max_iters: int = 2200, step: float = 0.15, goal_bias: float = 0.15,
-             shortcut_iters: int = 120) -> list[np.ndarray] | None:
+             shortcut_iters: int = 120, deadline: float | None = None) -> list[np.ndarray] | None:
+        """Plan within a wall-clock budget, leaving the reason available on failure."""
+        self._collision_checks = 0
+        self.failure_reason = None
+        if deadline is None:
+            deadline = time.monotonic() + PLANNING_TIMEOUT_S
+        try:
+            return self._plan(q_start, q_goal, base_qpos, holding, lock_lifter,
+                              max_iters, step, goal_bias, shortcut_iters, deadline)
+        except PlanningDeadlineExceeded:
+            self.failure_reason = "planning_timeout"
+            return None
+
+    def _plan(self, q_start, q_goal, base_qpos, holding, lock_lifter,
+              max_iters, step, goal_bias, shortcut_iters, deadline):
+        _check_deadline(deadline)
         q_start = np.asarray(q_start, dtype=np.float64)
         q_goal = np.asarray(q_goal, dtype=np.float64)
-        self._collision_checks = 0
         if not self.valid(q_start) or not self.valid(q_goal):
+            self.failure_reason = "invalid_joint_target"
             return None
         if lock_lifter and not np.array_equal(q_start[7:10], q_goal[7:10]):
+            self.failure_reason = "invalid_joint_target"
             return None
-        if self.collides(q_start, base_qpos, holding=holding):
-            return None  # already in contact; caller must retreat first
-        if self._segment_free(q_start, q_goal, base_qpos, holding):
+        if self._checked_collision(q_start, base_qpos, holding, deadline):
+            self.failure_reason = "start_in_collision"
+            return None
+        if self._checked_collision(q_goal, base_qpos, holding, deadline):
+            self.failure_reason = "goal_in_collision"
+            return None
+        if self._segment_free(q_start, q_goal, base_qpos, holding, deadline=deadline):
             return [q_start, q_goal]
         nodes = [q_start]
         parents = [-1]
         for _ in range(max_iters):
+            _check_deadline(deadline)
             if self._rng.random() < goal_bias:
                 target = q_goal
             else:
@@ -256,15 +289,16 @@ class TransitPlanner:
             q_new = np.clip(q_new, self._lo, self._hi)
             if not self.valid(q_new):
                 continue
-            if not self._segment_free(nodes[nearest], q_new, base_qpos, holding):
+            if not self._segment_free(nodes[nearest], q_new, base_qpos, holding, deadline=deadline):
                 continue
             nodes.append(q_new)
             parents.append(nearest)
-            if self._segment_free(q_new, q_goal, base_qpos, holding):
+            if self._segment_free(q_new, q_goal, base_qpos, holding, deadline=deadline):
                 nodes.append(q_goal)
                 parents.append(len(nodes) - 2)
                 break
         else:
+            self.failure_reason = "no_path"
             return None
         path = [nodes[-1]]
         index = parents[-1]
@@ -272,18 +306,19 @@ class TransitPlanner:
             path.append(nodes[index])
             index = parents[index]
         path.reverse()
-        return self._shortcut(path, base_qpos, holding, shortcut_iters)
+        return self._shortcut(path, base_qpos, holding, shortcut_iters, deadline)
 
-    def _shortcut(self, path, base_qpos, holding, iterations):
+    def _shortcut(self, path, base_qpos, holding, iterations, deadline):
         if len(path) <= 2:
             return path
         path = list(path)
         for _ in range(iterations):
+            _check_deadline(deadline)
             i = int(self._rng.integers(0, len(path) - 2))
             j = int(self._rng.integers(i + 1, len(path)))
             if j - i <= 1:
                 continue
-            if self._segment_free(path[i], path[j], base_qpos, holding):
+            if self._segment_free(path[i], path[j], base_qpos, holding, deadline=deadline):
                 path = path[: i + 1] + path[j:]
         return path
 
