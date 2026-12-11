@@ -26,6 +26,7 @@ from cap_harness.tabletop_s2.kinematics import LIFTER_COMMAND_LIMIT_RAD, LIFTER_
 JOINTS_10 = tuple(LEFT_JOINT_NAMES) + tuple(LIFTER_JOINT_NAMES)
 TORSO_SUM_MAX_RAD = LIFTER_COMMAND_LIMIT_RAD
 MEASURED_START_TOL_RAD = 1e-5
+HOSE_SURFACE_TOL_M = 0.003
 ENV_CLEARANCE_M = 0.005
 SELF_CLEARANCE_M = 0.002
 PATH_RESOLUTION_RAD = 0.02
@@ -73,6 +74,13 @@ class TransitPlanner:
                            if (model.geom(i).name or "").startswith(("vpad_negative", "vpad_positive"))}
         self._robot_geoms = self._collision_geoms(self._robot)
         self._part_geoms = self._collision_geoms({self._part})
+        self._visual_hoses = tuple(
+            i for i in range(model.ngeom)
+            if model.geom_bodyid[i] in self._robot
+            and model.geom_type[i] == mujoco.mjtGeom.mjGEOM_CAPSULE
+            and not (model.geom_contype[i] or model.geom_conaffinity[i])
+            and model.geom(i).name.startswith("observed_air_hose_")
+        )
 
     def _collision_geoms(self, bodies: set[int]) -> np.ndarray:
         model = self.model
@@ -93,6 +101,18 @@ class TransitPlanner:
         visible_indices = self._observed_hits(tree, robot_visible, 0.006, collect=True)
         keep = np.ones(len(points), dtype=bool)
         keep[visible_indices] = False
+        # Check the calibrated capsule surface, not its broad box. This geometry
+        # is an encoder-driven self mask and does not become a collision body.
+        for geom in self._visual_hoses:
+            center = data.geom_xpos[geom]
+            radius, half_length = self.model.geom_size[geom, :2]
+            nearby = np.asarray(tree.query_ball_point(center, half_length + radius + HOSE_SURFACE_TOL_M),
+                                dtype=np.intp)
+            axis = data.geom_xmat[geom].reshape(3, 3)[:, 2]
+            offset = points[nearby] - center
+            along = np.clip(offset @ axis, -half_length, half_length)
+            surface_gap = np.abs(np.linalg.norm(offset - along[:, None] * axis, axis=1) - radius)
+            keep[nearby[surface_gap <= HOSE_SURFACE_TOL_M]] = False
         self._observed = cKDTree(points[keep])
 
     def _observed_hits(self, tree, geoms, clearance, *, collect=False):
@@ -120,6 +140,18 @@ class TransitPlanner:
         if np.any(q10 < self._lo) or np.any(q10 > self._hi):
             return False
         return bool(abs(float(np.sum(q10[7:10]))) <= TORSO_SUM_MAX_RAD + MEASURED_START_TOL_RAD)
+
+    def measured_start(self, q10: np.ndarray) -> np.ndarray | None:
+        """Normalize encoder overshoot at an individual joint stop for the first command."""
+        q10 = np.asarray(q10, dtype=np.float64)
+        if q10.shape != (10,) or not np.all(np.isfinite(q10)):
+            return None
+        bounded = np.clip(q10, self._lo, self._hi)
+        if np.max(np.abs(q10 - bounded)) > MEASURED_START_TOL_RAD or not self.valid(bounded):
+            return None
+        if abs(float(np.sum(q10[7:10]))) > TORSO_SUM_MAX_RAD + MEASURED_START_TOL_RAD:
+            return None
+        return bounded
 
     def sync_mocap(self, source_data) -> None:
         self._payload_seed = None
@@ -220,12 +252,14 @@ class TransitPlanner:
                 resolution: float = PATH_RESOLUTION_RAD, deadline: float | None = None) -> list[np.ndarray]:
         """Resample the path so every executed frame is a frame the planner validated."""
         out = [np.asarray(path[0], dtype=np.float64)]
+        if not self.valid(out[0]):
+            raise ValueError("invalid first command")
         for a, b in zip(path[:-1], path[1:]):
             a = np.asarray(a, dtype=np.float64)
             b = np.asarray(b, dtype=np.float64)
             steps = max(1, int(np.ceil(float(np.max(np.abs(b - a))) / resolution)))
             for k in range(1, steps + 1):
-                q = a + (b - a) * (k / steps)
+                q = b if k == steps else a + (b - a) * (k / steps)
                 if not self.valid(q) or self._checked_collision(q, base_qpos, holding, deadline):
                     raise ValueError(f"densified frame collides / invalid at {k}/{steps}")
                 out.append(q)
@@ -250,15 +284,20 @@ class TransitPlanner:
     def _plan(self, q_start, q_goal, base_qpos, holding, lock_lifter,
               max_iters, step, goal_bias, shortcut_iters, deadline):
         _check_deadline(deadline)
-        q_start = np.asarray(q_start, dtype=np.float64)
+        measured = np.asarray(q_start, dtype=np.float64)
+        q_start = self.measured_start(measured)
         q_goal = np.asarray(q_goal, dtype=np.float64)
-        if not self.valid(q_start) or not self.valid(q_goal):
+        if q_start is None or not self.valid(q_goal):
             self.failure_reason = "invalid_joint_target"
             return None
         if lock_lifter and not np.array_equal(q_start[7:10], q_goal[7:10]):
             self.failure_reason = "invalid_joint_target"
             return None
-        if self._checked_collision(q_start, base_qpos, holding, deadline):
+        # A sub-resolution correction still checks both ends, including the
+        # measured pose with the original payload attachment.
+        if (self._checked_collision(measured, base_qpos, holding, deadline)
+                or (not np.array_equal(q_start, measured)
+                    and self._checked_collision(q_start, base_qpos, holding, deadline))):
             self.failure_reason = "start_in_collision"
             return None
         if self._checked_collision(q_goal, base_qpos, holding, deadline):

@@ -79,6 +79,24 @@ JAW_STALL_M = 1e-4
 ROTARY_LATCH_RADIUS_M = 0.12
 HEAD_CAMERA = "s2_head_rgbd"
 
+
+def _supported_head_depth(depth: np.ndarray) -> np.ndarray:
+    """Suppress isolated stereo returns using neighboring depth samples only."""
+    valid = np.isfinite(depth) & (depth > 0)
+    measured = np.where(valid, depth, 0)
+    padded = np.pad(measured, 1)
+    height, width = measured.shape
+    supported = np.zeros(measured.shape, dtype=bool)
+    # Head depth is quantized in mm and its stereo noise grows with range squared.
+    # Require just one consistent neighbor so a one-pixel-wide edge survives.
+    tolerance = 0.003 + 0.015 * np.square(measured)
+    for dy, dx in ((-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)):
+        neighbor = padded[1 + dy:1 + dy + height, 1 + dx:1 + dx + width]
+        supported |= (neighbor > 0) & (np.abs(neighbor - measured) <= tolerance)
+    return np.where(valid & supported, measured, 0)
+
+
+
 # Fixed-robot benchmark spec (FIXED_ROBOT_BENCHMARK_AND_REGIONS.md, scene_v7).
 RIGHT_ARM_JOINTS = (
     "R_shoulder_pitch_joint",
@@ -371,7 +389,7 @@ class TabletopS2Adapter:
         frame = observations.get_camera_rgbd(plant, name, include_cloud=False)
         return CameraObservation(
             rgb=frame["rgb"],
-            depth_m=frame["depth"],
+            depth_m=_supported_head_depth(frame["depth"]) if name == HEAD_CAMERA else frame["depth"],
             intrinsics=frame["K"],
             frame=f"camera/{name}",
             camera_pose=matrix_to_pose(frame["T_base_cam"], frame=self.BASE_FRAME),

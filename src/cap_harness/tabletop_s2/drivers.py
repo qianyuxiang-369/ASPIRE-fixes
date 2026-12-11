@@ -190,7 +190,18 @@ class FixedRobotDrivers:
         if np.dot(q0.as_quat(), q1.as_quat()) < 0:
             q1 = Rotation.from_quat(-q1.as_quat())
         slerp = Slerp([0.0, 1.0], Rotation.concatenate([q0, q1]))
-        q_prev = self.current_10dof()
+        measured = self.current_10dof()
+        q_prev = self.planner.measured_start(measured)
+        if q_prev is None:
+            return self._fail(ErrorCode.PLANNING_FAILED, "invalid_joint_target",
+                              "measured starting joints exceed the allowed range")
+        if not np.array_equal(q_prev, measured):
+            base_qpos = self.qpos()
+            if self.public_qpos is None:
+                self.planner.sync_mocap(plant.data)
+            if any(self.planner.collides(q, base_qpos, holding=holding) for q in (measured, q_prev)):
+                return self._fail(ErrorCode.PLANNING_FAILED, "start_in_collision",
+                                  "measured start correction failed collision validation")
         waypoints = [q_prev]
         for s in np.linspace(0.0, 1.0, steps + 1)[1:]:
             T = np.eye(4)
@@ -243,6 +254,11 @@ class FixedRobotDrivers:
         self.execution = self.failure = None
         plant = self.ad.native_env
         base_qpos = self.qpos()
+        measured = self.current_10dof()
+        start = self.planner.measured_start(measured)
+        if start is None:
+            return self._fail(ErrorCode.PLANNING_FAILED, "invalid_joint_target",
+                              "measured starting joints exceed the allowed range")
         lock_lifter = holding or not free_lifter
         q10 = self.solve_10dof(T_target, free_lifter=not lock_lifter, strict=holding)
         if q10 is None and holding and free_lifter:
@@ -253,7 +269,7 @@ class FixedRobotDrivers:
             print(f"  transit: target IK failed (locked lifter={lock_lifter})", flush=True)
             return self._fail(ErrorCode.IK_FAILED, "goal_ik_failed", "10-DoF IK did not converge")
         if lock_lifter:
-            q10 = np.concatenate([q10[:7], self.current_lifter()])
+            q10 = np.concatenate([q10[:7], start[7:10]])
         goal_qpos = base_qpos.copy()
         for name, value in zip(LEFT_JOINT_NAMES + LIFTER_JOINT_NAMES, q10):
             goal_qpos[plant.model.joint(name).qposadr[0]] = value
@@ -284,7 +300,7 @@ class FixedRobotDrivers:
         # densified frames the planner validated (no arm-path/lifter-interpolation split).
         deadline = time.monotonic() + PLANNING_TIMEOUT_S
         path = self.planner.plan(
-            self.current_10dof(), q10, base_qpos, holding=holding, lock_lifter=lock_lifter, deadline=deadline
+            measured, q10, base_qpos, holding=holding, lock_lifter=lock_lifter, deadline=deadline
         )
         if path is None:
             reason = self.planner.failure_reason or "no_path"
