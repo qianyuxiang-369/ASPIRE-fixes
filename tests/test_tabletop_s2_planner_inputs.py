@@ -105,3 +105,16 @@ def test_measured_start_correction_checks_both_poses(planner, monkeypatch):
     assert planner.plan(start, goal, planner.model.qpos0) is None
     assert planner.failure_reason == "start_in_collision"
     assert measured == [1.0000064, 1]
+
+
+@pytest.mark.parametrize("contact_phase", [False, True])
+def test_held_casting_rejects_shallow_nonpad_penetration(planner, contact_phase):
+    base = planner.model.qpos0.copy()
+    j = planner._part_qpos
+    # 0.5 mm into an arm box. The old signed threshold ignored this.
+    base[j:j + 3] = [0.0245, 0, 0.1]
+    q = np.zeros(10)
+    planner.use_observed_scene(np.empty((0, 3)), base, holding=True)
+    assert planner.collides(q, base, holding=True, contact_phase=contact_phase)
+    planner._pad_geoms.add(planner.model.geom("arm").id)
+    assert not planner.collides(q, base, holding=True, contact_phase=contact_phase)
