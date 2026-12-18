@@ -1,0 +1,147 @@
+<svg width="1440" height="1212" viewBox="0 0 1440 1212" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title desc" xml:lang="zh-CN">
+<title id="title">ASPIRE 整体架构与跨基准适配</title>
+<desc id="desc">编程智能体生成策略程序，调用感知与控制原语，通过环境适配器控制仿真器。执行记录用于修改程序，独立验证通过的经验可供后续任务检索。颜色与文字标记各层的复用范围。</desc>
+<style>text{font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC","Source Han Sans SC",sans-serif}</style>
+<rect x="0" y="0" width="1440" height="1212" rx="0" fill="white" stroke="none" stroke-width="1.7"/>
+<text x="32" y="55" text-anchor="start" font-size="40" font-weight="700" fill="#132F45">Code Policy   /   ASPIRE</text>
+<rect x="773" y="30" width="21" height="21" rx="4" fill="#006B61" stroke="none" stroke-width="1.7"/>
+<text x="804" y="50" text-anchor="start" font-size="23" font-weight="700" fill="#132F45">通用机制</text>
+<rect x="945" y="30" width="21" height="21" rx="4" fill="#2B539E" stroke="none" stroke-width="1.7"/>
+<text x="976" y="50" text-anchor="start" font-size="23" font-weight="700" fill="#132F45">按需调整</text>
+<rect x="1114" y="30" width="21" height="21" rx="4" fill="#A44A13" stroke="none" stroke-width="1.7"/>
+<text x="1145" y="50" text-anchor="start" font-size="23" font-weight="700" fill="#132F45">接入适配</text>
+<rect x="1280" y="30" width="21" height="21" rx="4" fill="#475868" stroke="none" stroke-width="1.7"/>
+<text x="1311" y="50" text-anchor="start" font-size="23" font-weight="700" fill="#132F45">基准提供</text>
+<rect x="32" y="85" width="1376" height="2" rx="0" fill="#D6E1E5" stroke="none" stroke-width="1.7"/>
+<text x="32" y="132" text-anchor="start" font-size="27" font-weight="700" fill="#132F45">执行路径</text>
+<text x="187" y="132" text-anchor="start" font-size="23" font-weight="400" fill="#4D6575">离线调试  01–05   ·   冻结执行  02–05</text>
+<text x="906" y="132" text-anchor="start" font-size="27" font-weight="700" fill="#006B61">反馈与学习</text>
+<text x="1080" y="132" text-anchor="start" font-size="23" font-weight="400" fill="#4D6575">离线修改与验证</text>
+<g id="agent">
+<rect x="32" y="160" width="638" height="139" rx="14" fill="#E8F6F1" stroke="#A4D4C6" stroke-width="1.7"/>
+<rect x="33" y="177" width="6" height="105" rx="3" fill="#006B61" stroke="none" stroke-width="1.7"/>
+<text x="58" y="203" text-anchor="start" font-size="30" font-weight="700" fill="#006B61">01   Code Agent（Actor）</text>
+<rect x="536" y="175" width="113" height="38" rx="7" fill="#006B61" stroke="none" stroke-width="1.7"/>
+<text x="592.5" y="202" text-anchor="middle" font-size="21" font-weight="700" fill="white">通用机制</text>
+</g>
+<text x="58" y="243" text-anchor="start" font-size="24" font-weight="400" fill="#304B60">读懂任务，检索已有技能，编写或修改程序。</text>
+<text x="58" y="277" text-anchor="start" font-size="24" font-weight="400" fill="#304B60">任务示例“把盘子移到炉灶前”。</text>
+<polyline points="112,300 112,353" fill="none" stroke="#132F45" stroke-width="3.4"  stroke-linejoin="round"/>
+<path d="M112,353 l7,-13 l-14,0 Z" fill="#132F45"/>
+<text x="129" y="333.5" text-anchor="start" font-size="22" font-weight="700" fill="#132F45">生成或修改 Python 程序</text>
+<rect x="16" y="342" width="670" height="787" rx="17" stroke="#2B539E" stroke-width="3" stroke-dasharray="10 8" fill="none"/>
+<g id="policy">
+<rect x="32" y="354" width="638" height="139" rx="14" fill="#EEF3FE" stroke="#B6CBF0" stroke-width="1.7"/>
+<rect x="33" y="371" width="6" height="105" rx="3" fill="#2B539E" stroke="none" stroke-width="1.7"/>
+<text x="58" y="397" text-anchor="start" font-size="30" font-weight="700" fill="#2B539E">02   策略代码</text>
+<rect x="515" y="369" width="134" height="38" rx="7" fill="#2B539E" stroke="none" stroke-width="1.7"/>
+<text x="582.0" y="396" text-anchor="middle" font-size="21" font-weight="700" fill="white">按任务调整</text>
+</g>
+<text x="58" y="437" text-anchor="start" font-size="24" font-weight="400" fill="#304B60">决定抓哪里、放哪里，失败时是否重试。</text>
+<text x="58" y="471" text-anchor="start" font-size="24" font-weight="400" fill="#304B60">例如，夹住盘沿，抬起后检查盘子是否跟随。</text>
+<polyline points="112,494 112,547" fill="none" stroke="#132F45" stroke-width="3.4"  stroke-linejoin="round"/>
+<path d="M112,547 l7,-13 l-14,0 Z" fill="#132F45"/>
+<text x="129" y="527.5" text-anchor="start" font-size="22" font-weight="700" fill="#132F45">调用 move_to_pose</text>
+<polyline points="584,547 584,494" fill="none" stroke="#4D6575" stroke-width="3"  stroke-linejoin="round"/>
+<path d="M584,494 l-7,13 l14,0 Z" fill="#4D6575"/>
+<text x="562" y="527" text-anchor="end" font-size="22" font-weight="700" fill="#4D6575">返回执行结果</text>
+<g id="tools">
+<rect x="32" y="548" width="638" height="177" rx="14" fill="#E8F6F1" stroke="#A4D4C6" stroke-width="1.7"/>
+<rect x="33" y="565" width="6" height="143" rx="3" fill="#006B61" stroke="none" stroke-width="1.7"/>
+<text x="58" y="591" text-anchor="start" font-size="30" font-weight="700" fill="#006B61">03   感知与控制原语</text>
+<rect x="536" y="563" width="113" height="38" rx="7" fill="#006B61" stroke="none" stroke-width="1.7"/>
+<text x="592.5" y="590" text-anchor="middle" font-size="21" font-weight="700" fill="white">通用接口</text>
+</g>
+<text x="58" y="632" text-anchor="start" font-size="21.8" font-weight="400" fill="#304B60">视觉工具定位物体，规划器将目标姿态转为关节轨迹。</text>
+<rect x="52" y="653" width="598" height="55" rx="8" fill="#EEF3FE" stroke="#B6CBF0" stroke-width="1.3"/>
+<text x="68" y="689" text-anchor="start" font-size="22" font-weight="700" fill="#2B539E">按需扩展</text>
+<text x="175" y="689" text-anchor="start" font-size="22" font-weight="400" fill="#2B539E">机器人模型、移动底盘、躯干升降等能力</text>
+<polyline points="112,726 112,779" fill="none" stroke="#132F45" stroke-width="3.4"  stroke-linejoin="round"/>
+<path d="M112,779 l7,-13 l-14,0 Z" fill="#132F45"/>
+<text x="129" y="759.5" text-anchor="start" font-size="22" font-weight="700" fill="#132F45">关节目标与夹爪指令</text>
+<polyline points="545,779 545,726" fill="none" stroke="#4D6575" stroke-width="3"  stroke-linejoin="round"/>
+<path d="M545,726 l-7,13 l14,0 Z" fill="#4D6575"/>
+<text x="523" y="760" text-anchor="end" font-size="22" font-weight="700" fill="#4D6575">返回状态</text>
+<g id="adapter">
+<rect x="32" y="780" width="638" height="139" rx="14" fill="#FFF2E5" stroke="#F1C394" stroke-width="1.7"/>
+<rect x="33" y="797" width="6" height="105" rx="3" fill="#A44A13" stroke="none" stroke-width="1.7"/>
+<text x="58" y="823" text-anchor="start" font-size="30" font-weight="700" fill="#A44A13">04   环境适配器</text>
+<rect x="515" y="795" width="134" height="38" rx="7" fill="#A44A13" stroke="none" stroke-width="1.7"/>
+<text x="582.0" y="822" text-anchor="middle" font-size="21" font-weight="700" fill="white">逐基准对接</text>
+</g>
+<text x="58" y="863" text-anchor="start" font-size="24" font-weight="400" fill="#304B60">将动作转为仿真器指令，将观测转为统一格式。</text>
+<text x="58" y="897" text-anchor="start" font-size="24" font-weight="400" fill="#304B60">对齐初始状态、坐标系、步数限制与成功判定。</text>
+<polyline points="112,920 112,973" fill="none" stroke="#132F45" stroke-width="3.4"  stroke-linejoin="round"/>
+<path d="M112,973 l7,-13 l-14,0 Z" fill="#132F45"/>
+<text x="129" y="953.5" text-anchor="start" font-size="22" font-weight="700" fill="#132F45">下发控制指令</text>
+<polyline points="584,973 584,920" fill="none" stroke="#4D6575" stroke-width="3"  stroke-linejoin="round"/>
+<path d="M584,920 l-7,13 l14,0 Z" fill="#4D6575"/>
+<text x="562" y="955" text-anchor="end" font-size="22" font-weight="700" fill="#4D6575">返回观测与判分</text>
+<g id="simulator">
+<rect x="32" y="974" width="638" height="139" rx="14" fill="#F2F5F7" stroke="#CAD5DC" stroke-width="1.7"/>
+<rect x="33" y="991" width="6" height="105" rx="3" fill="#475868" stroke="none" stroke-width="1.7"/>
+<text x="58" y="1017" text-anchor="start" font-size="30" font-weight="700" fill="#475868">05   仿真器与任务环境</text>
+<rect x="536" y="989" width="113" height="38" rx="7" fill="#475868" stroke="none" stroke-width="1.7"/>
+<text x="592.5" y="1016" text-anchor="middle" font-size="21" font-weight="700" fill="white">基准提供</text>
+</g>
+<text x="58" y="1057" text-anchor="start" font-size="24" font-weight="400" fill="#304B60">提供场景、物体和任务规则，模拟运动与接触。</text>
+<text x="58" y="1091" text-anchor="start" font-size="24" font-weight="400" fill="#304B60">例如，判断盘子最终是否落在炉灶前。</text>
+<g id="skills">
+<rect x="906" y="160" width="502" height="139" rx="14" fill="#E8F6F1" stroke="#A4D4C6" stroke-width="1.7"/>
+<rect x="907" y="177" width="6" height="105" rx="3" fill="#006B61" stroke="none" stroke-width="1.7"/>
+<text x="932" y="203" text-anchor="start" font-size="30" font-weight="700" fill="#006B61">技能库  ·  按需检索</text>
+</g>
+<text x="932" y="243" text-anchor="start" font-size="24" font-weight="400" fill="#304B60">记录适用条件、失败原因和修复方法。</text>
+<text x="932" y="277" text-anchor="start" font-size="24" font-weight="400" fill="#304B60">后续任务可检索这些经验。</text>
+<polyline points="905,212 671,212" fill="none" stroke="#006B61" stroke-width="3.4"  stroke-linejoin="round"/>
+<path d="M671,212 l13,7 l0,-14 Z" fill="#006B61"/>
+<text x="788" y="194" text-anchor="middle" font-size="22" font-weight="700" fill="#006B61">检索技能</text>
+<polyline points="975,420 975,300" fill="none" stroke="#006B61" stroke-width="3.4"  stroke-linejoin="round"/>
+<path d="M975,300 l-7,13 l14,0 Z" fill="#006B61"/>
+<text x="992" y="367.0" text-anchor="start" font-size="22" font-weight="700" fill="#006B61">复现成功并通过接口检查后入库</text>
+<g id="verify">
+<rect x="906" y="421" width="502" height="139" rx="14" fill="#E8F6F1" stroke="#A4D4C6" stroke-width="1.7"/>
+<rect x="907" y="438" width="6" height="105" rx="3" fill="#006B61" stroke="none" stroke-width="1.7"/>
+<text x="932" y="464" text-anchor="start" font-size="30" font-weight="700" fill="#006B61">独立验证（Verifier）</text>
+</g>
+<text x="932" y="504" text-anchor="start" font-size="24" font-weight="400" fill="#304B60">另一个智能体根据经验说明编程，</text>
+<text x="932" y="538" text-anchor="start" font-size="24" font-weight="400" fill="#304B60">在原任务上检验能否复现成功。</text>
+<polyline points="975,681 975,561" fill="none" stroke="#006B61" stroke-width="3.4"  stroke-linejoin="round"/>
+<path d="M975,561 l-7,13 l14,0 Z" fill="#006B61"/>
+<text x="992" y="628.0" text-anchor="start" font-size="22" font-weight="700" fill="#006B61">将有效的修复写成候选技能</text>
+<g id="diagnosis">
+<rect x="906" y="682" width="502" height="139" rx="14" fill="#E8F6F1" stroke="#A4D4C6" stroke-width="1.7"/>
+<rect x="907" y="699" width="6" height="105" rx="3" fill="#006B61" stroke="none" stroke-width="1.7"/>
+<text x="932" y="725" text-anchor="start" font-size="30" font-weight="700" fill="#006B61">同一 Actor 诊断与复测</text>
+</g>
+<text x="932" y="765" text-anchor="start" font-size="24" font-weight="400" fill="#304B60">检查失败发生在哪一步，提出修改。</text>
+<text x="932" y="799" text-anchor="start" font-size="24" font-weight="400" fill="#304B60">需要时，可搜索多个候选程序。</text>
+<polyline points="975,942 975,822" fill="none" stroke="#006B61" stroke-width="3.4"  stroke-linejoin="round"/>
+<path d="M975,822 l-7,13 l14,0 Z" fill="#006B61"/>
+<text x="992" y="889.0" text-anchor="start" font-size="22" font-weight="700" fill="#006B61">查看关键帧、轨迹和报错</text>
+<g id="trace">
+<rect x="906" y="943" width="502" height="170" rx="14" fill="#E8F6F1" stroke="#A4D4C6" stroke-width="1.7"/>
+<rect x="907" y="960" width="6" height="136" rx="3" fill="#006B61" stroke="none" stroke-width="1.7"/>
+<text x="932" y="986" text-anchor="start" font-size="30" font-weight="700" fill="#006B61">执行记录</text>
+</g>
+<text x="932" y="1026" text-anchor="start" font-size="24" font-weight="400" fill="#304B60">每次工具调用前后的相机画面、</text>
+<text x="932" y="1060" text-anchor="start" font-size="24" font-weight="400" fill="#304B60">规划与控制结果、物体状态，</text>
+<text x="932" y="1094" text-anchor="start" font-size="24" font-weight="400" fill="#304B60">以及环境给出的任务成功判定。</text>
+<polyline points="905,718 734,718 734,271 671,271" fill="none" stroke="#006B61" stroke-width="3.5" stroke-dasharray="9 7" stroke-linejoin="round"/>
+<path d="M671,271 l13,7 l0,-14 Z" fill="#006B61"/>
+<text x="820" y="697" text-anchor="middle" font-size="22" font-weight="700" fill="#006B61">失败后修改</text>
+<polyline points="734,483 734,466" fill="none" stroke="#006B61" stroke-width="3.5"  stroke-linejoin="round"/>
+<path d="M734,466 l-7,13 l14,0 Z" fill="#006B61"/>
+<polyline points="671,845 792,845 792,1024 905,1024" fill="none" stroke="#4D6575" stroke-width="3"  stroke-linejoin="round"/>
+<path d="M905,1024 l-13,-7 l0,14 Z" fill="#4D6575"/>
+<text x="733" y="828" text-anchor="middle" font-size="22" font-weight="700" fill="#4D6575">观测</text>
+<polyline points="671,1044 745,1044 745,1080 905,1080" fill="none" stroke="#4D6575" stroke-width="3"  stroke-linejoin="round"/>
+<path d="M905,1080 l-13,-7 l0,14 Z" fill="#4D6575"/>
+<text x="824" y="1065" text-anchor="middle" font-size="22" font-weight="700" fill="#4D6575">任务结果</text>
+<polyline points="628,726 628,751 848,751 848,968 905,968" fill="none" stroke="#4D6575" stroke-width="3"  stroke-linejoin="round"/>
+<path d="M905,968 l-13,-7 l0,14 Z" fill="#4D6575"/>
+<text x="744" y="780" text-anchor="middle" font-size="22" font-weight="700" fill="#4D6575">工具日志</text>
+<rect x="32" y="1147" width="1376" height="2" rx="0" fill="#D6E1E5" stroke="none" stroke-width="1.7"/>
+<text x="32" y="1190" text-anchor="start" font-size="23" font-weight="700" fill="#132F45">虚线框内</text>
+<text x="152" y="1190" text-anchor="start" font-size="23" font-weight="400" fill="#304B60">本次冻结评测只执行 02–05，仍会感知、规划和记录结果，无需再调用编程大模型。</text>
+</svg>

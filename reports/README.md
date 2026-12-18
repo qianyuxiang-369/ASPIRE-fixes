@@ -7,12 +7,14 @@
 ```text
 reports/
 ├── README.md
+├── analysis/           # 跨基准分析与阶段汇报材料
 ├── libero-pro/
 │   └── 2026-12-06_v1.0_libero_goal_swap_deepseek-flash.md
 ├── robosuite/          # 预留
 ├── robocasa365/
 │   ├── 2026-12-06_v0.1_smoke_adapter-setup.md
 │   └── 2026-12-07_v1.0_atomic_seen_5tasks_groupA_deepseek-flash.md
+├── s2_tabletop/        # Tabletop S2 可达性、Phase 2 原语与回归报告
 └── behavior-1k/        # 预留
 ```
 
