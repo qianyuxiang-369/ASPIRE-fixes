@@ -71,6 +71,12 @@ ROBOCASA365_PUBLIC_TOOL_NAMES = frozenset(
 
 TABLETOP_S2_PUBLIC_TOOL_NAMES = frozenset(
     {
+        "tabletop_s2.compute_grasp_candidates",
+        "tabletop_s2.estimate_casting_pose",
+        "tabletop_s2.estimate_fixture_pose",
+        "tabletop_s2.estimate_in_hand_pose",
+        "tabletop_s2.force_guided_rotary_seat",
+        "tabletop_s2.force_guided_spindle_insert",
         "tabletop_s2.get_base_pose",
         "tabletop_s2.get_controller_metadata",
         "tabletop_s2.get_task_metadata",
@@ -79,9 +85,19 @@ TABLETOP_S2_PUBLIC_TOOL_NAMES = frozenset(
         "tabletop_s2.look_at",
         "tabletop_s2.move_torso",
         "tabletop_s2.move_line_10dof",
+        "tabletop_s2.plan_rotary_grasp",
+        "tabletop_s2.plan_rotary_placement",
+        "tabletop_s2.plan_rotary_regrasp",
+        "tabletop_s2.plan_slide_back_down",
+        "tabletop_s2.plan_desk_turn",
+        "tabletop_s2.place_on_desk",
+        "tabletop_s2.plan_spindle_insertion",
         "tabletop_s2.transit_10dof",
         "tabletop_s2.navigate_to_pose",
         "tabletop_s2.reset_torso",
+        "tabletop_s2.verify_grasp",
+        "tabletop_s2.verify_seating",
+        "tabletop_s2.visual_servo_align",
     }
 )
 """Nonprivileged S2 tabletop metadata, head look-at, chassis drive and lifter extensions."""

@@ -38,7 +38,7 @@ PITCH_PROBES_DEG = (18.0, 22.0, 25.0, 32.0, 0.0, -22.0)
 SLIDE_CANDIDATES_MM = ((35, 45), (45, 55), (25, 40), (15, 30))
 TCP_PAST_CENTRE_M = 0.045
 CART_STEP_M = 0.004
-MAX_JOINT_JUMP_RAD = 0.075
+MAX_JOINT_JUMP_RAD = 0.10
 LIFT_TARGET_M = 0.105
 
 
@@ -102,6 +102,10 @@ class FixedRobotDrivers:
         self.trace: Any = None
         self.public_qpos: np.ndarray | None = None
         self.max_steps: int | None = None
+        self.planning_timeout_s: float = PLANNING_TIMEOUT_S
+        self.prefer_coupled_transfer: bool = False
+        self.transit_seed = None
+        self.retry_goal_collision = True
         self.execution = None
         self.failure: ApiError | None = None
 
@@ -173,10 +177,34 @@ class FixedRobotDrivers:
     def current_10dof(self) -> np.ndarray:
         return np.concatenate([self.current_joints(), self.current_lifter()])
 
+    def _measured_start(self, measured: np.ndarray) -> np.ndarray | None:
+        """Accept tiny PD servo overshoot (<= 2 mrad arm, <= 4 mrad lifter pitch sum)
+        while keeping the corrected command strictly within LIFTER_COMMAND_LIMIT_RAD (29.5 deg)."""
+        q_start = self.planner.measured_start(measured)
+        if q_start is not None:
+            return q_start
+        q10 = np.asarray(measured, dtype=np.float64)
+        if q10.shape != (10,) or not np.all(np.isfinite(q10)):
+            return None
+        bounded = np.clip(q10, self.planner._lo, self.planner._hi)
+        arm_err = float(np.max(np.abs(q10[:7] - bounded[:7])))
+        lifter_err = float(np.max(np.abs(q10[7:10] - bounded[7:10])))
+        lifter_sum = float(np.sum(bounded[7:10]))
+        sum_over = max(0.0, abs(lifter_sum) - LIFTER_COMMAND_LIMIT_RAD)
+        # Gravity droop at the 29.5 deg command cap can reach ~29.52-29.70 deg
+        # (still well below the 30.0 deg hard ceiling). Project uniformly back
+        # onto the 29.5 deg command limit before collision-validating both poses.
+        if sum_over > 0.0 and sum_over <= 4e-3:
+            bounded[7:10] -= np.sign(lifter_sum) * (sum_over / 3.0)
+            bounded = np.clip(bounded, self.planner._lo, self.planner._hi)
+        if arm_err <= 2e-3 and lifter_err <= 2e-3 and sum_over <= 4e-3 and self.planner.valid(bounded):
+            return bounded
+        return None
+
     def move_line_10dof(self, T_target: np.ndarray, *, holding: bool,
                         free_lifter: bool = True, check_clearance: bool = False) -> bool:
         """Cartesian line at 4 mm spacing, 10-DoF IK seeded from the previous waypoint,
-        rejecting branch jumps > 0.06 rad per step (the documented Scene.line rule)."""
+        rejecting steps above MAX_JOINT_JUMP_RAD after bounded refinement."""
         from scipy.spatial.transform import Rotation, Slerp
 
         self.execution = self.failure = None
@@ -191,7 +219,7 @@ class FixedRobotDrivers:
             q1 = Rotation.from_quat(-q1.as_quat())
         slerp = Slerp([0.0, 1.0], Rotation.concatenate([q0, q1]))
         measured = self.current_10dof()
-        q_prev = self.planner.measured_start(measured)
+        q_prev = self._measured_start(measured)
         if q_prev is None:
             return self._fail(ErrorCode.PLANNING_FAILED, "invalid_joint_target",
                               "measured starting joints exceed the allowed range")
@@ -203,7 +231,11 @@ class FixedRobotDrivers:
                 return self._fail(ErrorCode.PLANNING_FAILED, "start_in_collision",
                                   "measured start correction failed collision validation")
         waypoints = [q_prev]
-        for s in np.linspace(0.0, 1.0, steps + 1)[1:]:
+        pending = [(s, 0) for s in np.linspace(0.0, 1.0, steps + 1)[:0:-1]]
+        previous_s = 0.0
+        refinements = 0
+        while pending:
+            s, depth = pending.pop()
             T = np.eye(4)
             T[:3, :3] = slerp(float(s)).as_matrix()
             T[:3, 3] = T0[:3, 3] + float(s) * (T_target[:3, 3] - T0[:3, 3])
@@ -211,25 +243,40 @@ class FixedRobotDrivers:
             if q is not None and np.asarray(q).shape[0] == 7:
                 # Arm-only solve (lifter locked): carry the current lifter values along.
                 q = np.concatenate([np.asarray(q, float), np.asarray(q_prev[7:10], float)])
+            # A loaded approach near a wrist limit can require a smaller
+            # Cartesian increment. Resolve both halves afresh from the last
+            # accepted configuration, without interpolating across an IK jump.
+            jumped = q is not None and float(np.max(np.abs(q - q_prev))) > MAX_JOINT_JUMP_RAD
+            if (q is None or jumped) and holding and check_clearance and depth < 2 and refinements < 12:
+                pending.append((s, depth + 1))
+                pending.append(((previous_s + s) / 2, depth + 1))
+                refinements += 1
+                continue
             if q is None:
                 print(f"  line: IK failed at {s:.2f} (dist {distance*1000:.0f} mm, "
                       f"rot {np.degrees(rotation_delta):.0f} deg)", flush=True)
                 return self._fail(ErrorCode.IK_FAILED, "waypoint_ik_failed",
                                   "10-DoF IK did not converge at a Cartesian waypoint")
-            if float(np.max(np.abs(q - q_prev))) > MAX_JOINT_JUMP_RAD:
+            if jumped:
                 print(f"  line: branch jump {np.max(np.abs(q - q_prev)):.3f} rad at {s:.2f}",
                       flush=True)
                 return self._fail(ErrorCode.PLANNING_FAILED, "ik_branch_jump",
                                   "Cartesian waypoints changed IK branches")
             waypoints.append(q)
             q_prev = q
+            previous_s = s
         base_qpos = self.qpos()
         if self.public_qpos is None:
             self.planner.sync_mocap(plant.data)
-        # Contact phases (slide / lift / seat / insert) are deliberate interference moves:
-        # the jaw plates must dip below the casting centre (13.8 mm above the desk), so the
-        # environment penetration check does not apply here. Only joint ranges and the
-        # torso limit are validated; free-transfer clearance stays in the RRT transit.
+        # Contact strokes have their own hand/fixture CAD checks. Never waive
+        # robot self-collision or permit non-pad contacts with a held casting.
+        if not check_clearance and self.public_qpos is not None:
+            for qa, qb in zip(waypoints, waypoints[1:]):
+                steps = max(1, int(np.ceil(np.max(np.abs(qb - qa)) / 0.02)))
+                for q in np.linspace(qa, qb, steps + 1):
+                    if self.planner.collides(q, base_qpos, holding=holding, contact_phase=True):
+                        return self._fail(ErrorCode.PLANNING_FAILED, "contact_path_collision",
+                                          "Contact stroke collides with robot or held casting")
         for q in waypoints[1:]:
             if not self.planner.valid(q):
                 print("  line: invalid joint or torso angle", flush=True)
@@ -237,8 +284,12 @@ class FixedRobotDrivers:
                                   "a Cartesian waypoint exceeds a joint or torso limit")
         if check_clearance:
             try:
-                waypoints = self.planner.densify(waypoints, base_qpos, holding=holding,
-                                                 deadline=time.monotonic() + PLANNING_TIMEOUT_S)
+                waypoints = self.planner.densify(
+                    waypoints,
+                    base_qpos,
+                    holding=holding,
+                    deadline=time.monotonic() + float(getattr(self, "planning_timeout_s", PLANNING_TIMEOUT_S)),
+                )
             except PlanningDeadlineExceeded as exc:
                 return self._fail(ErrorCode.TIMEOUT, "planning_timeout", str(exc))
             except ValueError as exc:
@@ -249,22 +300,50 @@ class FixedRobotDrivers:
             self.trace.target = T_target
         return self.execute(waypoints)
 
+    def branch_solutions(self, target):
+        """Explore alternate end configurations only in public fixed-base planning."""
+        from .branch_ik import BranchIK
+
+        if self.public_qpos is None:
+            return
+        if not hasattr(self, "_branch_solver"):
+            self._branch_solver = BranchIK(self.ad.native_env.model, self.public_qpos)
+        yield from self._branch_solver.solutions(target, self.current_10dof())
+
     def transit(self, T_target: np.ndarray, *, holding: bool,
                 free_lifter: bool = True) -> bool:
         self.execution = self.failure = None
         plant = self.ad.native_env
         base_qpos = self.qpos()
         measured = self.current_10dof()
-        start = self.planner.measured_start(measured)
+        start = self._measured_start(measured)
         if start is None:
             return self._fail(ErrorCode.PLANNING_FAILED, "invalid_joint_target",
                               "measured starting joints exceed the allowed range")
-        lock_lifter = holding or not free_lifter
-        q10 = self.solve_10dof(T_target, free_lifter=not lock_lifter, strict=holding)
+        if not np.array_equal(start, measured):
+            if self.public_qpos is None:
+                self.planner.sync_mocap(plant.data)
+            if any(self.planner.collides(q, base_qpos, holding=holding) for q in (measured, start)):
+                return self._fail(ErrorCode.PLANNING_FAILED, "start_in_collision",
+                                  "measured start correction failed collision validation")
+        lock_lifter = (holding and not bool(getattr(self, "prefer_coupled_transfer", False))) or not free_lifter
+        if self.transit_seed is not None:
+            # The hint only selects a solution of the requested pose. It never
+            # bypasses FK, joint, collision, timing or RRT validation.
+            q10 = self.solve_10dof(T_target, self.transit_seed, strict=True)
+            if q10 is None:
+                return self._fail(ErrorCode.IK_FAILED, "pregrasp_seed_failed",
+                                  "could not reproduce the previewed arm posture")
+        else:
+            q10 = self.solve_10dof(T_target, free_lifter=not lock_lifter, strict=holding)
         if q10 is None and holding and free_lifter:
             print("  transit: locked-lifter IK infeasible, solving coupled 10-DoF target", flush=True)
             lock_lifter = False
             q10 = self.solve_10dof(T_target, free_lifter=True, strict=True)
+        if q10 is None and free_lifter:
+            q10 = next((q for q in self.branch_solutions(T_target)
+                        if self.planner.valid(q) and not self.planner.collides(
+                            q, base_qpos, holding=holding)), None)
         if q10 is None:
             print(f"  transit: target IK failed (locked lifter={lock_lifter})", flush=True)
             return self._fail(ErrorCode.IK_FAILED, "goal_ik_failed", "10-DoF IK did not converge")
@@ -298,30 +377,103 @@ class FixedRobotDrivers:
             self.planner.sync_mocap(plant.data)
         # Plan and check in the full 10-DoF space; the executed frames are exactly the
         # densified frames the planner validated (no arm-path/lifter-interpolation split).
-        deadline = time.monotonic() + PLANNING_TIMEOUT_S
-        path = self.planner.plan(
-            measured, q10, base_qpos, holding=holding, lock_lifter=lock_lifter, deadline=deadline
-        )
-        if path is None:
-            reason = self.planner.failure_reason or "no_path"
-            messages = {
-                "goal_in_collision": "10-DoF target configuration is in collision",
-                "start_in_collision": "10-DoF start configuration is in collision",
-                "invalid_joint_target": "10-DoF start or target configuration is invalid",
-                "no_path": "no collision-free 10-DoF path found within the search budget",
-                "planning_timeout": "10-DoF collision planning exceeded its wall-clock budget",
-            }
-            print(f"  transit: {reason} ({self.planner.collision_checks} checks)", flush=True)
-            code = ErrorCode.TIMEOUT if reason == "planning_timeout" else ErrorCode.PLANNING_FAILED
-            return self._fail(code, reason, messages[reason])
+        # Use wider clearance (8 mm) + gentler step resolution (0.016 rad/step) on
+        # horizontal-approach spindle transfers so servo lag does not clip spindle_nose,
+        # while keeping vertical-approach rotary transfers at standard 5 mm / 0.02 rad.
+        timeout_s = float(getattr(self, "planning_timeout_s", PLANNING_TIMEOUT_S))
+        deadline = time.monotonic() + timeout_s
+        base_clearance = self.planner.clearance_m
+        horizontal_carry = holding and abs(float(T_target[2, 1])) < 0.5
+        clearances = (max(base_clearance, 0.008), base_clearance) if horizontal_carry else (base_clearance,)
+        plan_res = 0.018 if horizontal_carry else 0.02
+        path = None
+        active_clearance = base_clearance
         try:
-            dense = self.planner.densify(path, base_qpos, holding=holding, deadline=deadline)
-        except PlanningDeadlineExceeded as exc:
-            return self._fail(ErrorCode.TIMEOUT, "planning_timeout", str(exc))
-        except ValueError as exc:
-            print(f"  transit: densify rejected: {exc}", flush=True)
-            return self._fail(ErrorCode.PLANNING_FAILED, "clearance_check_failed",
-                              "10-DoF transit failed collision validation after resampling")
+            for c_idx, clr in enumerate(clearances):
+                self.planner.clearance_m = clr
+                active_clearance = clr
+                sub_deadline = (
+                    min(deadline, time.monotonic() + 0.45 * timeout_s)
+                    if (lock_lifter and holding and free_lifter)
+                    else deadline
+                )
+                if c_idx == 0 and len(clearances) > 1:
+                    sub_deadline = min(sub_deadline, time.monotonic() + 0.30 * timeout_s)
+                path = self.planner.plan(
+                    start, q10, base_qpos, holding=holding, lock_lifter=lock_lifter,
+                    resolution=plan_res, deadline=sub_deadline
+                )
+                if path is not None:
+                    break
+            if path is None and lock_lifter and holding and free_lifter and time.monotonic() < deadline:
+                reason0 = self.planner.failure_reason or "no_path"
+                if reason0 in ("goal_in_collision", "no_path", "planning_timeout"):
+                    q10_free = self.solve_10dof(T_target, free_lifter=True, strict=True)
+                    if q10_free is not None and self.planner.valid(q10_free):
+                        print(
+                            f"  transit: locked-lifter {reason0}, retrying coupled 10-DoF",
+                            flush=True,
+                        )
+                        lock_lifter = False
+                        q10 = q10_free
+                        for c_idx, clr in enumerate(clearances):
+                            self.planner.clearance_m = clr
+                            active_clearance = clr
+                            sub_deadline = (
+                                min(deadline, time.monotonic() + 0.55 * max(0.5, deadline - time.monotonic()))
+                                if c_idx == 0 and len(clearances) > 1
+                                else deadline
+                            )
+                            path = self.planner.plan(
+                                start, q10, base_qpos, holding=holding, lock_lifter=False,
+                                resolution=plan_res, deadline=sub_deadline
+                            )
+                            if path is not None:
+                                break
+            if (path is None and free_lifter and self.retry_goal_collision and self.transit_seed is None
+                    and self.planner.failure_reason == "goal_in_collision"
+                    and time.monotonic() < deadline):
+                for other in self.branch_solutions(T_target):
+                    if time.monotonic() >= deadline:
+                        break
+                    if not self.planner.valid(other) or self.planner.collides(
+                            other, base_qpos, holding=holding):
+                        continue
+                    path = self.planner.plan(
+                        start, other, base_qpos, holding=holding, lock_lifter=False,
+                        resolution=plan_res, deadline=deadline,
+                    )
+                    if path is not None:
+                        break
+            if path is None:
+                reason = self.planner.failure_reason or "no_path"
+                messages = {
+                    "goal_in_collision": "10-DoF target configuration is in collision",
+                    "start_in_collision": "10-DoF start configuration is in collision",
+                    "invalid_joint_target": "10-DoF start or target configuration is invalid",
+                    "no_path": "no collision-free 10-DoF path found within the search budget",
+                    "planning_timeout": "10-DoF collision planning exceeded its wall-clock budget",
+                }
+                print(f"  transit: {reason} ({self.planner.collision_checks} checks)", flush=True)
+                code = ErrorCode.TIMEOUT if reason == "planning_timeout" else ErrorCode.PLANNING_FAILED
+                return self._fail(code, reason, messages[reason])
+            try:
+                self.planner.clearance_m = active_clearance
+                dense = self.planner.densify(
+                    path,
+                    base_qpos,
+                    holding=holding,
+                    resolution=plan_res,
+                    deadline=deadline,
+                )
+            except PlanningDeadlineExceeded as exc:
+                return self._fail(ErrorCode.TIMEOUT, "planning_timeout", str(exc))
+            except ValueError as exc:
+                print(f"  transit: densify rejected: {exc}", flush=True)
+                return self._fail(ErrorCode.PLANNING_FAILED, "clearance_check_failed",
+                                  "10-DoF transit failed collision validation after resampling")
+        finally:
+            self.planner.clearance_m = base_clearance
         print(f"  transit: {len(dense)} waypoints, dt={self.ad.control_period_s:.3f}s, "
               f"max increment={np.abs(np.diff(dense, axis=0)).max():.4f} rad", flush=True)
         if self.trace:

@@ -339,8 +339,7 @@ class ProgramExecutor:
             inputs={"args": args, "kwargs": kwargs},
         ) as span:
             result = self._invoke_tool(name, function, args, kwargs)
-            ok = getattr(result, "ok", True)
-            span.output(result, ok=ok if type(ok) is bool else True)
+            span.output(result, ok=_result_ok(result))
         if motion:
             self._recorder.keyframe(f"after-{name}")  # type: ignore[attr-defined]
         return result
@@ -385,9 +384,7 @@ class ProgramExecutor:
         provider = _result_provider(public_result)
         frame = _result_frame(public_result)
         failure_code = _result_failure_code(public_result)
-        call_ok = getattr(public_result, "ok", True)
-        if type(call_ok) is not bool:
-            call_ok = True
+        call_ok = _result_ok(public_result)
         self._calls.append(
             CallTrace(
                 index=index,
@@ -550,6 +547,12 @@ def _result_frame(value: object) -> str | None:
     if isinstance(value, PointCloud):
         return value.frame
     return None
+
+
+def _result_ok(value: object) -> bool:
+    """Trace boolean outcomes for both structured replies and public tool dictionaries."""
+    ok = value.get("ok", True) if isinstance(value, Mapping) else getattr(value, "ok", True)
+    return ok if type(ok) is bool else True
 
 
 def _result_failure_code(value: object) -> str | None:

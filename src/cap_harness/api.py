@@ -49,8 +49,10 @@ from .geometry import (
     mask_to_point_cloud as project_mask_to_point_cloud,
 )
 from .geometry import (
+    matrix_to_pose,
     matrix_to_quaternion_wxyz,
     pose_from_mapping,
+    pose_to_matrix,
     quaternion_wxyz_to_matrix,
     select_top_down_grasp,
 )
@@ -1099,7 +1101,20 @@ class CapApi:
         adapter_method = getattr(self._adapter, "set_gripper", None)
         if callable(adapter_method):
             try:
+                if self._embodiment == "tabletop_s2" and self._recorder is not None:
+                    from .tabletop_s2.adapter import CONTROL_PERIOD_S, JAW_RAMP_TIMEOUT_S
+
+                    remaining = getattr(self._recorder, "max_steps", None)
+                    if remaining is not None and remaining - self._recorder.step_count < np.ceil(
+                        JAW_RAMP_TIMEOUT_S / CONTROL_PERIOD_S
+                    ):
+                        return ExecutionResult(
+                            ok=False, steps_executed=0,
+                            error=ApiError(ErrorCode.INVALID_REQUEST, "insufficient jaw motion budget"),
+                        )
                 result = adapter_method(numeric, arm=arm).public_view()
+                if self._embodiment == "tabletop_s2" and self._recorder is not None:
+                    self._recorder.step_count += result.steps_executed
                 self._commanded_gripper_positions[arm] = numeric
                 return result
             # Best-effort arm resolution must not mask the embodiment error.
@@ -1159,9 +1174,22 @@ class CapApi:
         segmentation_set = self._stage("segment_text", self._segment_text, name, query, observation)
         if not segmentation_set.ok:
             return LocalizationResult(ok=False, error=segmentation_set.error)
-        segmentation = segmentation_set.segmentations[0]
         if target_frame is None:
             target_frame = observation.robot_state.base_frame
+        masks = segmentation_set.segmentations
+        if self._embodiment == "tabletop_s2":
+            from .tabletop_s2.perception import is_casting_query, select_casting
+
+            if is_casting_query(query):
+                # Project lazily, using one calibrated frame for every candidate.
+                return select_casting(
+                    self._localize_mask(mask, name, target_frame, observation) for mask in masks
+                )
+        return self._localize_mask(masks[0], name, target_frame, observation)
+
+    def _localize_mask(
+        self, segmentation: Segmentation, name: str, target_frame: str, observation: Observation
+    ) -> LocalizationResult:
         try:
             point_cloud = self._stage(
                 "mask_to_point_cloud",
@@ -1305,6 +1333,603 @@ class CapApi:
             final_errors={arm: error_rad},
         )
 
+    def _tabletop_s2_pose_matrix(
+        self,
+        value: Pose | Mapping[str, Any] | np.ndarray,
+        *,
+        expected_frame: str | None = None,
+    ) -> np.ndarray:
+        if isinstance(value, np.ndarray) and value.shape == (4, 4):
+            matrix = np.asarray(value, dtype=np.float64)
+            rotation = matrix[:3, :3]
+            if not (
+                np.isfinite(matrix).all()
+                and np.allclose(matrix[3], [0, 0, 0, 1])
+                and np.allclose(rotation.T @ rotation, np.eye(3), atol=1e-6)
+                and np.linalg.det(rotation) > 0
+            ):
+                raise ValueError("expected a finite rigid transform")
+            return matrix
+        if isinstance(value, Mapping) and "pose" in value and "position" not in value:
+            value = value["pose"]
+        pose = pose_from_mapping(value) if isinstance(value, Mapping) else value
+        if not isinstance(pose, Pose):
+            raise ValueError("expected a Pose, pose mapping, or 4x4 matrix")
+        if expected_frame is not None and pose.frame != expected_frame:
+            raise ValueError(f"expected pose in frame {expected_frame!r}, got {pose.frame!r}")
+        return pose_to_matrix(pose)
+
+    def _tabletop_s2_camera_points(
+        self,
+        camera_names: tuple[str, ...],
+        *,
+        observation: Observation | None = None,
+    ) -> tuple[np.ndarray, Observation]:
+        obs = self.get_observation() if observation is None else observation
+        clouds = []
+        for cam in camera_names:
+            if cam not in obs.cameras:
+                continue
+            depth = obs.cameras[cam].depth_m
+            mask = np.isfinite(depth) & (depth > 0)
+            if not np.any(mask):
+                continue
+            cloud = self._project_mask(
+                mask, camera_name=cam, target_frame="base_link", observation=obs
+            )
+            if len(cloud.points):
+                clouds.append(cloud.points)
+        if not clouds:
+            raise ValueError(f"no valid depth points from {camera_names}")
+        return np.vstack(clouds), obs
+
+    def tabletop_s2_estimate_casting_pose(
+        self,
+        casting: PointCloud | None = None,
+        *,
+        refine_sdf: bool = True,
+        desk_prior: Pose | None = None,
+    ) -> dict[str, Any]:
+        """Estimate the casting pose from head RGB-D. After a desk turn an optional
+        desk_prior seeds a fresh local SDF fit, never a predicted return pose.
+        """
+        from .tabletop_s2.assembly_vision import fit_part, refit_desk_casting
+        from .tabletop_s2.perception import casting_geometry_error
+        from .tabletop_s2.rotary_vision import HALF_HEIGHT_M, estimate_casting
+
+        try:
+            if desk_prior is not None:
+                if casting is not None or not refine_sdf:
+                    return {"ok": False, "reason": "incompatible_desk_prior"}
+                prior = self._tabletop_s2_pose_matrix(desk_prior, expected_frame="base_link")
+                head, _ = self._tabletop_s2_camera_points(("s2_head_rgbd",))
+                disk, stats = refit_desk_casting(head, prior)
+                return {
+                    "ok": True,
+                    "pose": matrix_to_pose(disk, frame="base_link"),
+                    "table_z_m": round(float(disk[2, 3] - HALF_HEIGHT_M), 5),
+                    "clock_deg": round(float(np.degrees(np.arctan2(disk[1, 0], disk[0, 0])) % 360), 3),
+                    "refined": True,
+                    "fit_stats": stats,
+                }
+            if casting is None:
+                loc = self.localize_object("silver metal disk", camera_name="s2_head_rgbd")
+                if not loc.ok or loc.point_cloud is None:
+                    return {"ok": False, "reason": "casting_localization_failed"}
+                casting = loc.point_cloud
+            if not isinstance(casting, PointCloud) or casting.frame != "base_link":
+                return {"ok": False, "reason": "expected_base_link_casting_cloud"}
+            geometry = self.estimate_geometry(casting)
+            if casting_geometry_error(geometry):
+                return {"ok": False, "reason": "casting_size_mismatch"}
+            head, _ = self._tabletop_s2_camera_points(("s2_head_rgbd",))
+            disk = estimate_casting(casting.points, head)
+            table_z = float(disk[2, 3] - HALF_HEIGHT_M)
+            fit_stats: dict[str, Any] | None = None
+            refined = False
+            if refine_sdf:
+                try:
+                    disk, fit_stats = fit_part(head, disk, gripped=False)
+                    refined = True
+                except ValueError:
+                    refined = False
+            clock_deg = float(np.degrees(np.arctan2(disk[1, 0], disk[0, 0])) % 360.0)
+            return {
+                "ok": True,
+                "pose": matrix_to_pose(disk, frame="base_link"),
+                "table_z_m": round(table_z, 5),
+                "clock_deg": round(clock_deg, 3),
+                "refined": refined,
+                "fit_stats": fit_stats,
+            }
+        except ValueError as exc:
+            return {"ok": False, "reason": "perception_failed", "message": str(exc)}
+
+    def tabletop_s2_estimate_fixture_pose(
+        self,
+        fixture: str = "rotary",
+        *,
+        table_z_m: float | None = None,
+    ) -> dict[str, Any]:
+        """Estimate the rotary turntable or spindle fixture pose in base_link from head RGB-D."""
+        from .tabletop_s2.assembly_vision import estimate_spindle, estimate_table_z
+        from .tabletop_s2.rotary_vision import estimate_rotary
+
+        name = str(fixture).strip().lower()
+        if name not in ("rotary", "spindle"):
+            return {
+                "ok": False,
+                "reason": "invalid_fixture",
+                "message": f"unknown fixture {fixture!r}",
+            }
+        try:
+            head, _ = self._tabletop_s2_camera_points(("s2_head_rgbd",))
+            table_z = float(estimate_table_z(head)) if table_z_m is None else float(table_z_m)
+            pose = (
+                estimate_rotary(head, table_z, fit_normal=True)
+                if name == "rotary"
+                else estimate_spindle(head, table_z)
+            )
+            if name == "spindle":
+                self._tabletop_s2_spindle_pose = pose.copy()
+            return {
+                "ok": True,
+                "fixture": name,
+                "pose": matrix_to_pose(pose, frame="base_link"),
+                "table_z_m": round(table_z, 5),
+            }
+        except ValueError as exc:
+            return {
+                "ok": False,
+                "fixture": name,
+                "reason": "perception_failed",
+                "message": str(exc),
+            }
+
+    def tabletop_s2_estimate_in_hand_pose(
+        self,
+        prior_tcp_from_part: Pose | Mapping[str, Any] | np.ndarray,
+        *,
+        camera: str = "both",
+    ) -> dict[str, Any]:
+        """Re-estimate the gripped casting pose relative to TCP using head and/or wrist RGB-D + CAD SDF."""
+        from .tabletop_s2.assembly_vision import fit_part
+
+        if camera not in ("both", "head", "wrist"):
+            return {"ok": False, "reason": "invalid_camera"}
+        cam_sets = (
+            (("s2_head_rgbd",), ("s2_wrist_d405",), ("s2_head_rgbd", "s2_wrist_d405"))
+            if camera == "both"
+            else (("s2_head_rgbd",),)
+            if camera == "head"
+            else (("s2_wrist_d405",),)
+        )
+        try:
+            prior_att = self._tabletop_s2_pose_matrix(prior_tcp_from_part, expected_frame="tcp")
+            obs = self.get_observation()
+            tcp = pose_to_matrix(obs.robot_state.end_effector_poses["primary"])
+            if not 0.04 < obs.robot_state.gripper_positions["primary"] < 0.85:
+                return {"ok": False, "reason": "no_grasp"}
+            prior_world = tcp @ prior_att
+            last_exc: Exception | None = None
+            fitted_world = None
+            stats = None
+            for cams in cam_sets:
+                try:
+                    pts, _ = self._tabletop_s2_camera_points(cams, observation=obs)
+                    fitted_world, stats = fit_part(pts, prior_world, gripped=True)
+                    break
+                except ValueError as exc:
+                    last_exc = exc
+            if fitted_world is None or stats is None:
+                raise last_exc if last_exc is not None else ValueError("in-hand registration failed")
+            updated_att = np.linalg.inv(tcp) @ fitted_world
+            return {
+                "ok": True,
+                "part_pose": matrix_to_pose(fitted_world, frame="base_link"),
+                "tcp_from_part": matrix_to_pose(updated_att, frame="tcp"),
+                "shift_mm": round(float(stats["shift_mm"]), 3),
+                "rotation_deg": round(float(stats["rotation_deg"]), 3),
+                "fit_stats": stats,
+            }
+        except ValueError as exc:
+            return {"ok": False, "reason": "in_hand_registration_failed", "message": str(exc)}
+
+    def tabletop_s2_compute_grasp_candidates(
+        self,
+        casting_pose: Pose | Mapping[str, Any] | np.ndarray,
+        *,
+        table_z_m: float | None = None,
+        rotary_pose: Pose | Mapping[str, Any] | np.ndarray | None = None,
+        spindle_pose: Pose | Mapping[str, Any] | np.ndarray | None = None,
+        max_candidates: int = 8,
+        preferred_grasp: list[float] | None = None,
+    ) -> dict[str, Any]:
+        """Rank checked slide grasps. Optional preferred_grasp=[feed_deg, tilt_deg]
+        prioritizes a previewed desk regrasp without bypassing any fresh checks.
+        """
+        from .tabletop_s2.assembly_planning import compute_grasp_candidates
+
+        try:
+            hint = None
+            if preferred_grasp is not None:
+                if np.shape(preferred_grasp) != (2,) or not np.isfinite(
+                    np.asarray(preferred_grasp, float)
+                ).all():
+                    raise ValueError("expected [feed_deg, tilt_deg]")
+                hint = tuple(map(float, preferred_grasp))
+            if table_z_m is not None and not np.isfinite(float(table_z_m)):
+                raise ValueError("invalid table_z_m")
+            disk = self._tabletop_s2_pose_matrix(casting_pose, expected_frame="base_link")
+            rotary = (
+                None
+                if rotary_pose is None
+                else self._tabletop_s2_pose_matrix(rotary_pose, expected_frame="base_link")
+            )
+            spindle = (
+                None
+                if spindle_pose is None
+                else self._tabletop_s2_pose_matrix(spindle_pose, expected_frame="base_link")
+            )
+            scene = self._planning_scene().point_cloud.points
+        except (TypeError, ValueError) as exc:
+            return {"ok": False, "reason": "invalid_request", "message": str(exc)}
+        return compute_grasp_candidates(
+            self._adapter,
+            scene,
+            disk,
+            rotary=rotary,
+            spindle=spindle,
+            max_candidates=max_candidates,
+            preferred_grasp=hint,
+            table_z_m=table_z_m,
+        )
+
+    def tabletop_s2_plan_slide_back_down(
+        self,
+        casting_pose: Pose | Mapping[str, Any] | np.ndarray,
+        *,
+        table_z_m: float | None = None,
+        feed_deg: float | None = None,
+        tilt_deg: float | None = None,
+        rotary_pose: Pose | Mapping[str, Any] | np.ndarray | None = None,
+    ) -> dict[str, Any]:
+        """Plan a collision-checked slide_back_down pick trajectory for the casting."""
+        from .tabletop_s2.assembly_planning import plan_slide_back_down
+
+        try:
+            if table_z_m is not None and not np.isfinite(float(table_z_m)):
+                raise ValueError("invalid table_z_m")
+            disk = self._tabletop_s2_pose_matrix(casting_pose, expected_frame="base_link")
+            rotary = (
+                None
+                if rotary_pose is None
+                else self._tabletop_s2_pose_matrix(rotary_pose, expected_frame="base_link")
+            )
+            scene = self._planning_scene().point_cloud.points
+        except (TypeError, ValueError) as exc:
+            return {"ok": False, "reason": "invalid_request", "message": str(exc)}
+        return plan_slide_back_down(
+            self._adapter, scene, disk,
+            feed_deg=feed_deg, tilt_deg=tilt_deg, rotary=rotary,
+            table_z_m=table_z_m,
+        )
+
+    def tabletop_s2_verify_grasp(
+        self,
+        *,
+        expected_mass_kg: float = 0.55,
+        expected_stroke_mm: float = 7.775,
+        mass_tol_N: float = 2.2,
+        stroke_tol_mm: float = 2.5,
+        tare_force_N: list[float] | tuple[float, ...] | None = None,
+    ) -> dict[str, Any]:
+        """Verify part grasp using gripper stroke and wrist F/T weight measurement."""
+        from .tabletop_s2.assembly_planning import verify_grasp_state
+
+        try:
+            tare = None if tare_force_N is None else np.asarray(tare_force_N, dtype=np.float64)
+        except (ValueError, TypeError):
+            return {"ok": False, "held": False, "reason": "invalid_tare"}
+        return verify_grasp_state(
+            self._adapter,
+            expected_mass_kg=expected_mass_kg,
+            expected_stroke_mm=expected_stroke_mm,
+            mass_tol_N=mass_tol_N,
+            stroke_tol_mm=stroke_tol_mm,
+            tare_force_N=tare,
+        )
+
+    def tabletop_s2_plan_desk_turn(
+        self, casting_pose: Pose, rotary_pose: Pose, spindle_pose: Pose
+    ) -> dict[str, Any]:
+        """Plan a single intermediate reorientation on the observed casting footprint."""
+        from .tabletop_s2.assembly_planning import plan_desk_turn
+
+        try:
+            disk, rotary, spindle = (
+                self._tabletop_s2_pose_matrix(p, expected_frame="base_link")
+                for p in (casting_pose, rotary_pose, spindle_pose)
+            )
+            scene = self._planning_scene().point_cloud.points
+        except ValueError as exc:
+            return {"ok": False, "reason": "invalid_request", "message": str(exc)}
+        return plan_desk_turn(self._adapter, scene, disk, rotary, spindle)
+
+    def tabletop_s2_place_on_desk(self, target_pose: Pose, tcp_from_part: Pose) -> dict[str, Any]:
+        """Confirm desk support at the planned part center, release and withdraw."""
+        from .tabletop_s2.force_assembly import place_on_desk
+
+        try:
+            pose = self._tabletop_s2_pose_matrix(target_pose, expected_frame="base_link")
+            att = self._tabletop_s2_pose_matrix(tcp_from_part, expected_frame="tcp")
+        except ValueError as exc:
+            return {"ok": False, "released": False, "reason": "invalid_request", "message": str(exc)}
+        result = place_on_desk(self._adapter, pose, att, recorder=self._recorder)
+        if result.get("released"):
+            self._commanded_gripper_positions["primary"] = 1.0
+        return result
+
+    def tabletop_s2_plan_rotary_placement(
+        self,
+        tcp_from_part: Pose | Mapping[str, Any] | np.ndarray,
+        rotary_pose: Pose | Mapping[str, Any] | np.ndarray,
+        *,
+        spindle_pose: Pose | Mapping[str, Any] | np.ndarray | None = None,
+        desk_pose: Pose | None = None,
+    ) -> dict[str, Any]:
+        """Plan rotary placement (B1/B2) with optional downstream regrasp + spindle pre-screening."""
+        from .tabletop_s2.assembly_planning import plan_rotary_placement
+
+        try:
+            desk = None if desk_pose is None else self._tabletop_s2_pose_matrix(
+                desk_pose, expected_frame="base_link"
+            )
+            att = self._tabletop_s2_pose_matrix(tcp_from_part, expected_frame="tcp")
+            rotary = self._tabletop_s2_pose_matrix(rotary_pose, expected_frame="base_link")
+            spindle = (
+                None
+                if spindle_pose is None
+                else self._tabletop_s2_pose_matrix(spindle_pose, expected_frame="base_link")
+            )
+            obs = self.get_observation()
+            tcp = pose_to_matrix(obs.robot_state.end_effector_poses["primary"])
+            scene = self._planning_scene(observation=obs).point_cloud.points
+        except ValueError as exc:
+            return {"ok": False, "reason": "invalid_request", "message": str(exc)}
+        return plan_rotary_placement(self._adapter, scene, tcp, att, rotary, spindle=spindle, desk=desk)
+
+    def tabletop_s2_plan_rotary_regrasp(
+        self,
+        rotary_pose: Pose | Mapping[str, Any] | np.ndarray,
+        spindle_pose: Pose | Mapping[str, Any] | np.ndarray,
+        *,
+        part_pose: Pose | Mapping[str, Any] | np.ndarray | None = None,
+        branch: str = "B1",
+        desk_pose: Pose | None = None,
+    ) -> dict[str, Any]:
+        """Plan a rotary turntable regrasp jointly verified with horizontal spindle insertion."""
+        from .tabletop_s2.assembly_planning import plan_rotary_regrasp, seat_pose
+        from .tabletop_s2.rotary_vision import HALF_HEIGHT_M
+
+        try:
+            desk = None if desk_pose is None else self._tabletop_s2_pose_matrix(
+                desk_pose, expected_frame="base_link"
+            )
+            rotary = self._tabletop_s2_pose_matrix(rotary_pose, expected_frame="base_link")
+            spindle = self._tabletop_s2_pose_matrix(spindle_pose, expected_frame="base_link")
+            if part_pose is None:
+                disk = seat_pose(rotary, branch)
+            else:
+                disk = self._tabletop_s2_pose_matrix(part_pose, expected_frame="base_link")
+                # A verified seated casting rests flat on the rotary face; level its
+                # normal and snap its axial offset to HALF_HEIGHT_M so single-frame
+                # stereo Z/tilt noise does not shift the regrasp onto the top bevel.
+                rel = np.linalg.inv(rotary) @ disk
+                if abs(float(rel[2, 3]) - HALF_HEIGHT_M) <= 0.004 and float(rel[2, 2]) > 0.99:
+                    yaw = math.atan2(float(rel[1, 0]), float(rel[0, 0]))
+                    c, s = math.cos(yaw), math.sin(yaw)
+                    leveled = np.eye(4)
+                    leveled[:3, :3] = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+                    leveled[:3, 3] = np.array([float(rel[0, 3]), float(rel[1, 3]), HALF_HEIGHT_M])
+                    disk = rotary @ leveled
+            scene = self._planning_scene().point_cloud.points
+        except ValueError as exc:
+            return {"ok": False, "reason": "invalid_request", "message": str(exc)}
+        return plan_rotary_regrasp(self._adapter, scene, disk, spindle, desk=desk)
+
+    def tabletop_s2_plan_spindle_insertion(
+        self,
+        tcp_from_part: Pose | Mapping[str, Any] | np.ndarray,
+        spindle_pose: Pose | Mapping[str, Any] | np.ndarray,
+        *,
+        branch: str | None = None,
+    ) -> dict[str, Any]:
+        """Plan horizontal spindle insertion from the current in-hand grasp."""
+        from .tabletop_s2.assembly_planning import plan_spindle_insertion
+
+        if branch not in (None, "B1"):
+            return {"ok": False, "reason": "invalid_spindle_branch"}
+
+        try:
+            att = self._tabletop_s2_pose_matrix(tcp_from_part, expected_frame="tcp")
+            spindle = self._tabletop_s2_pose_matrix(spindle_pose, expected_frame="base_link")
+            obs = self.get_observation()
+            tcp = pose_to_matrix(obs.robot_state.end_effector_poses["primary"])
+            scene = self._planning_scene(observation=obs).point_cloud.points
+        except ValueError as exc:
+            return {"ok": False, "reason": "invalid_request", "message": str(exc)}
+        return plan_spindle_insertion(self._adapter, scene, tcp, att, spindle, branch=branch)
+
+    def tabletop_s2_visual_servo_align(
+        self,
+        fixture_pose: Pose | Mapping[str, Any] | np.ndarray,
+        tcp_from_part: Pose | Mapping[str, Any] | np.ndarray,
+        *,
+        fixture: str = "rotary",
+        max_iters: int = 6,
+        tol_mm: float = 0.6,
+        clock_tol_deg: float = 0.45,
+        tilt_tol_deg: float = 0.65,
+    ) -> dict[str, Any]:
+        """Closed-loop visual servo alignment of the held casting onto the fixture axis."""
+        from .tabletop_s2.force_assembly import visual_servo_align
+
+        try:
+            fix = self._tabletop_s2_pose_matrix(fixture_pose, expected_frame="base_link")
+            att = self._tabletop_s2_pose_matrix(tcp_from_part, expected_frame="tcp")
+        except ValueError as exc:
+            return {"ok": False, "reason": "invalid_request", "message": str(exc)}
+
+        def observe_pts() -> tuple[np.ndarray, ...]:
+            obs = self.get_observation()
+            views = []
+            for name in ("s2_head_rgbd", "s2_wrist_d405"):
+                try:
+                    points, _ = self._tabletop_s2_camera_points((name,), observation=obs)
+                except ValueError:
+                    # Keep camera indices stable while servo is locked to a view.
+                    points = np.empty((0, 3))
+                views.append(points)
+            return tuple(views)
+
+        result = visual_servo_align(
+            self._adapter,
+            observe_pts,
+            fix,
+            att,
+            fixture=fixture,
+            max_iters=max_iters,
+            tol_mm=tol_mm,
+            clock_tol_deg=clock_tol_deg,
+            tilt_tol_deg=tilt_tol_deg,
+            recorder=self._recorder,
+        )
+        return result
+
+    def tabletop_s2_force_guided_rotary_seat(
+        self,
+        rotary_pose: Pose | Mapping[str, Any] | np.ndarray,
+        tcp_from_part: Pose | Mapping[str, Any] | np.ndarray,
+        *,
+        release: bool = True,
+        withdraw_m: float = 0.040,
+    ) -> dict[str, Any]:
+        """Seat9 closed-loop 10 ms force-guided rotary seating (descent, pin probe, rotate-to-drop, release)."""
+        from .tabletop_s2.force_assembly import force_guided_rotary_seat
+
+        try:
+            rotary = self._tabletop_s2_pose_matrix(rotary_pose, expected_frame="base_link")
+            att = self._tabletop_s2_pose_matrix(tcp_from_part, expected_frame="tcp")
+        except ValueError as exc:
+            return {"ok": False, "reason": "invalid_request", "message": str(exc)}
+        result = force_guided_rotary_seat(
+            self._adapter,
+            rotary,
+            att,
+            release=release,
+            withdraw_m=withdraw_m,
+            recorder=self._recorder,
+        )
+        if result.get("released"):
+            self._commanded_gripper_positions["primary"] = 1.0
+        return result
+
+    def tabletop_s2_force_guided_spindle_insert(
+        self,
+        spindle_pose: Pose | Mapping[str, Any] | np.ndarray,
+        tcp_from_part: Pose | Mapping[str, Any] | np.ndarray,
+        *,
+        release: bool = True,
+        withdraw_m: float = 0.045,
+    ) -> dict[str, Any]:
+        """Seat12 closed-loop 10 ms force/torque-guided horizontal spindle insertion."""
+        from .tabletop_s2.force_assembly import force_guided_spindle_insert
+
+        try:
+            spindle = self._tabletop_s2_pose_matrix(spindle_pose, expected_frame="base_link")
+            att = self._tabletop_s2_pose_matrix(tcp_from_part, expected_frame="tcp")
+        except ValueError as exc:
+            return {"ok": False, "reason": "invalid_request", "message": str(exc)}
+        result = force_guided_spindle_insert(
+            self._adapter,
+            spindle,
+            att,
+            release=release,
+            withdraw_m=withdraw_m,
+            recorder=self._recorder,
+        )
+        if result.get("released"):
+            self._commanded_gripper_positions["primary"] = 1.0
+        return result
+
+    def tabletop_s2_verify_seating(
+        self,
+        fixture_pose: Pose | Mapping[str, Any] | np.ndarray,
+        *,
+        fixture: str = "rotary",
+    ) -> dict[str, Any]:
+        """Post-release visual verification that the casting is seated flush on rotary or spindle."""
+        from .tabletop_s2.assembly_vision import verify_seating_views
+
+        try:
+            fix = self._tabletop_s2_pose_matrix(fixture_pose, expected_frame="base_link")
+            obs = self.get_observation()
+            if obs.robot_state.gripper_positions["primary"] < 0.95:
+                return {"ok": False, "seated": False, "reason": "not_released"}
+        except ValueError as exc:
+            return {"ok": False, "seated": False, "reason": "invalid_request", "message": str(exc)}
+        views = []
+        for name in ("s2_head_rgbd", "s2_wrist_d405"):
+            try:
+                pts, _ = self._tabletop_s2_camera_points((name,), observation=obs)
+            except ValueError:
+                continue
+            views.append((name, pts))
+        result = verify_seating_views(views, fix, fixture)
+        mat = result.pop("part_matrix", None)
+        if mat is not None:
+            result["part_pose"] = matrix_to_pose(mat, frame="base_link")
+        return result
+
+    def tabletop_s2_plan_rotary_grasp(self, casting: PointCloud) -> dict[str, Any]:
+        """Preview pick through rotary seating from an observed base_link casting cloud.
+
+        Call with open jaws and an unobstructed head view before moving. On success
+        returns ok, targets (base_link TCP poses), tcp_from_disk, branch, yaw_deg,
+        turn_deg and rejected counts. If intermediate is present, first execute
+        that table turn, release and withdraw. The outer plan starts from the
+        predicted new grasp. No motion or contact outcome is implied.
+        """
+        from .tabletop_s2.perception import casting_geometry_error
+        from .tabletop_s2.rotary_planner import plan_rotary_grasp
+        from .tabletop_s2.rotary_vision import HALF_HEIGHT_M, estimate_casting, estimate_rotary
+
+        if not isinstance(casting, PointCloud) or casting.frame != "base_link":
+            return {"ok": False, "reason": "expected_base_link_casting_cloud"}
+        try:
+            geometry = self.estimate_geometry(casting)
+            if casting_geometry_error(geometry):
+                return {"ok": False, "reason": "casting_size_mismatch"}
+            name = "s2_head_rgbd"
+            observation = self.get_observation()
+            if observation.robot_state.gripper_positions["primary"] < 0.95:
+                return {"ok": False, "reason": "open_gripper_required"}
+            depth = observation.cameras[name].depth_m
+            head = self._project_mask(
+                np.isfinite(depth) & (depth > 0), camera_name=name, target_frame="base_link",
+                observation=observation,
+            )
+            disk = estimate_casting(casting.points, head.points)
+            rotary = estimate_rotary(head.points, disk[2, 3] - HALF_HEIGHT_M)
+            scene = self._planning_scene(observation=observation)
+        except ValueError as exc:
+            return {"ok": False, "reason": "perception_failed", "message": str(exc)}
+        return plan_rotary_grasp(
+            self._adapter, scene.point_cloud.points, disk, rotary,
+            casting.points, float(geometry.pose.position[2]),
+        )
+
     def tabletop_s2_move_line(
         self,
         target_pose: Pose | Mapping[str, Any],
@@ -1329,14 +1954,26 @@ class CapApi:
         *,
         payload_pose: Pose | Mapping[str, Any] | None = None,
         max_steps: int = 120,
+        pregrasp_seed: list[float] | None = None,
     ) -> ExecutionResult:
-        """Transfer with 10-DoF RRT using RGB-D obstacles and an optional observed payload pose."""
+        """Transfer with RGB-D clearance. Optional pregrasp_seed is a 10-joint IK
+        initial guess from a regrasp plan, only for empty-hand transfers.
+        """
         return self._tabletop_s2_move(
-            target_pose, payload_pose, max_steps, linear=False, check_clearance=True
+            target_pose, payload_pose, max_steps, linear=False, check_clearance=True,
+            pregrasp_seed=pregrasp_seed,
         )
 
-    def _tabletop_s2_move(self, target, payload, max_steps, *, linear, check_clearance):
+    def _tabletop_s2_move(
+        self, target, payload, max_steps, *, linear, check_clearance, pregrasp_seed=None
+    ):
         try:
+            extra = {}
+            if pregrasp_seed is not None:
+                seed = np.asarray(pregrasp_seed, dtype=float)
+                if linear or payload is not None or seed.shape != (10,) or not np.isfinite(seed).all():
+                    raise ValueError("pregrasp_seed requires ten finite values and an empty hand")
+                extra["pregrasp_seed"] = tuple(map(float, seed))
             target = pose_from_mapping(target) if isinstance(target, Mapping) else target
             payload = pose_from_mapping(payload) if isinstance(payload, Mapping) else payload
             if not isinstance(target, Pose) or target.frame != "base_link":
@@ -1355,7 +1992,7 @@ class CapApi:
             points = self._planning_scene().point_cloud.points if check_clearance else np.empty((0, 3))
             result = self._adapter.move_observed(
                 target, points, linear=linear, payload_pose=payload,
-                max_steps=max_steps, check_clearance=check_clearance,
+                max_steps=max_steps, check_clearance=check_clearance, **extra,
             )
         except (TypeError, ValueError) as exc:
             return ExecutionResult(
@@ -1655,13 +2292,29 @@ class CapApi:
                     public=True,
                 )
         if self._embodiment == "tabletop_s2":
-            for name, function in (
-                ("move_line_10dof", self.tabletop_s2_move_line),
-                ("transit_10dof", self.tabletop_s2_transit),
+            for name, function, capability in (
+                ("estimate_casting_pose", self.tabletop_s2_estimate_casting_pose, "perception"),
+                ("estimate_fixture_pose", self.tabletop_s2_estimate_fixture_pose, "perception"),
+                ("estimate_in_hand_pose", self.tabletop_s2_estimate_in_hand_pose, "perception"),
+                ("verify_grasp", self.tabletop_s2_verify_grasp, "perception"),
+                ("verify_seating", self.tabletop_s2_verify_seating, "perception"),
+                ("compute_grasp_candidates", self.tabletop_s2_compute_grasp_candidates, "planning"),
+                ("plan_desk_turn", self.tabletop_s2_plan_desk_turn, "planning"),
+                ("place_on_desk", self.tabletop_s2_place_on_desk, "execution"),
+                ("plan_slide_back_down", self.tabletop_s2_plan_slide_back_down, "planning"),
+                ("plan_rotary_grasp", self.tabletop_s2_plan_rotary_grasp, "planning"),
+                ("plan_rotary_placement", self.tabletop_s2_plan_rotary_placement, "planning"),
+                ("plan_rotary_regrasp", self.tabletop_s2_plan_rotary_regrasp, "planning"),
+                ("plan_spindle_insertion", self.tabletop_s2_plan_spindle_insertion, "planning"),
+                ("visual_servo_align", self.tabletop_s2_visual_servo_align, "execution"),
+                ("force_guided_rotary_seat", self.tabletop_s2_force_guided_rotary_seat, "execution"),
+                ("force_guided_spindle_insert", self.tabletop_s2_force_guided_spindle_insert, "execution"),
+                ("move_line_10dof", self.tabletop_s2_move_line, "execution"),
+                ("transit_10dof", self.tabletop_s2_transit, "execution"),
             ):
                 registry.register(
                     function, name=f"tabletop_s2.{name}", layer="extension",
-                    capability="execution", public=True,
+                    capability=capability, public=True,
                 )
         if self._embodiment == "robocasa365":
             # Composed at the API layer (needs IK + motion execution), exposed
@@ -2114,11 +2767,13 @@ class CapApi:
     def _planning_scene(
         self,
         *,
+        observation: Observation | None = None,
         voxel_size_m: float = 0.01,
         target_point_cloud: PointCloud | None = None,
     ) -> PlanningScene:
         """Fuse public RGB-D observations without reading native simulator geometry."""
-        observation = self.get_observation()
+        if observation is None:
+            observation = self.get_observation()
         frame = observation.robot_state.base_frame
         if target_point_cloud is not None and target_point_cloud.frame != frame:
             raise ValueError(
@@ -2149,6 +2804,11 @@ class CapApi:
             clouds.append(cloud.points)
         if not clouds:
             raise ValueError("no valid public depth points are available for motion planning")
+        spindle_pose = getattr(self, "_tabletop_s2_spindle_pose", None)
+        if spindle_pose is not None and frame == "base_link":
+            from .tabletop_s2.assembly_vision import spindle_obstacle_points
+
+            clouds.append(spindle_obstacle_points(spindle_pose))
         points = np.concatenate(clouds, axis=0)
         points = self._crop_to_planning_workspace(points, frame)
         if target_point_cloud is not None:

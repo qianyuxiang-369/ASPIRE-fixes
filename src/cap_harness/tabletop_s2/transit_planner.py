@@ -30,7 +30,7 @@ HOSE_SURFACE_TOL_M = 0.003
 ENV_CLEARANCE_M = 0.005
 SELF_CLEARANCE_M = 0.002
 PATH_RESOLUTION_RAD = 0.02
-PLANNING_TIMEOUT_S = 15.0
+PLANNING_TIMEOUT_S = 25.0
 
 
 class PlanningDeadlineExceeded(TimeoutError):
@@ -54,6 +54,7 @@ class TransitPlanner:
         )
         self._lo = np.array([model.jnt_range[model.joint(n).id][0] for n in JOINTS_10])
         self._hi = np.array([model.jnt_range[model.joint(n).id][1] for n in JOINTS_10])
+        self._seed = seed
         self._rng = np.random.default_rng(seed)
         self._part = model.body("workpiece").id
         self._part_qpos = int(model.joint("workpiece_free").qposadr[0])
@@ -69,7 +70,9 @@ class TransitPlanner:
                 self._robot.add(body_id)
         self._collision_checks = 0
         self.failure_reason: str | None = None
+        self.last_collision_cause: str | None = None
         self._observed = None
+        self._under_desk_box: tuple[np.ndarray, np.ndarray] | None = None
         self._pad_geoms = {i for i in range(model.ngeom)
                            if (model.geom(i).name or "").startswith(("vpad_negative", "vpad_positive"))}
         self._robot_geoms = self._collision_geoms(self._robot)
@@ -96,11 +99,25 @@ class TransitPlanner:
         points = np.asarray(points, dtype=float)
         tree = cKDTree(points)
         robot_visible = self._robot_geoms
+        visible_indices = list(self._observed_hits(tree, robot_visible, 0.006, collect=True))
         if holding:
-            robot_visible = np.concatenate((robot_visible, self._part_geoms))
-        visible_indices = self._observed_hits(tree, robot_visible, 0.006, collect=True)
+            visible_indices.extend(self._observed_hits(tree, self._part_geoms, 0.006, collect=True))
+            # Under realistic stereo/hand-eye noise, rim/fin sidewall points of the held
+            # casting can scatter 6–11 mm off the nominal CAD AABB and cause spurious
+            # self-hits on breakaway/lift/spindle approach. Mask up to 11 mm only for
+            # points >= 1 mm above the casting's bottom face so the supporting desk or
+            # fixture surface beneath the casting is never over-masked.
+            part_extra = self._observed_hits(tree, self._part_geoms, 0.011, collect=True)
+            if part_extra:
+                part_body = data.body(self._part)
+                part_pos = part_body.xpos
+                part_z = part_body.xmat.reshape(3, 3)[:, 2]
+                extra_arr = np.asarray(part_extra, dtype=np.intp)
+                local_z = (points[extra_arr] - part_pos) @ part_z
+                visible_indices.extend(extra_arr[local_z > -0.0115].tolist())
         keep = np.ones(len(points), dtype=bool)
-        keep[visible_indices] = False
+        if visible_indices:
+            keep[visible_indices] = False
         # Check the calibrated capsule surface, not its broad box. This geometry
         # is an encoder-driven self mask and does not become a collision body.
         for geom in self._visual_hoses:
@@ -114,6 +131,37 @@ class TransitPlanner:
             surface_gap = np.abs(np.linalg.norm(offset - along[:, None] * axis, axis=1) - radius)
             keep[nearby[surface_gap <= HOSE_SURFACE_TOL_M]] = False
         self._observed = cKDTree(points[keep])
+        # Exclude the occluded solid volume beneath the observed horizontal tabletop
+        # (e.g. desk cabinet) using only the public RGB-D surface points.
+        obs_pts = points[keep]
+        self._under_desk_box = None
+        if len(obs_pts) >= 150:
+            x, y, z = obs_pts.T
+            slab = obs_pts[
+                (x > 0.30) & (x < 0.95) & (np.abs(y) < 0.55) & (z > 0.65) & (z < 0.95)
+            ]
+            if len(slab) >= 150:
+                bins, counts = np.unique(np.round(slab[:, 2] / 0.004), return_counts=True)
+                mode_z = 0.004 * float(bins[counts.argmax()])
+                band = slab[np.abs(slab[:, 2] - mode_z) < 0.012]
+                if len(band) >= 100:
+                    lo = np.array(
+                        [
+                            float(np.percentile(band[:, 0], 1)) - 0.03,
+                            float(np.percentile(band[:, 1], 1)) - 0.08,
+                            -0.5,
+                        ],
+                        dtype=np.float64,
+                    )
+                    hi = np.array(
+                        [
+                            float(np.percentile(band[:, 0], 99)) + 0.05,
+                            float(np.percentile(band[:, 1], 99)) + 0.08,
+                            float(np.median(band[:, 2])) - 0.045,
+                        ],
+                        dtype=np.float64,
+                    )
+                    self._under_desk_box = (lo, hi)
 
     def _observed_hits(self, tree, geoms, clearance, *, collect=False):
         data, model = self._data, self.model
@@ -183,7 +231,7 @@ class TransitPlanner:
         mj.mju_mat2Quat(data.qpos[q + 3:q + 7], (rotation @ relative_rotation).ravel())
 
     def collides(self, q10: np.ndarray, base_qpos: np.ndarray, *, holding: bool,
-                 clearance_m: float | None = None) -> bool:
+                 clearance_m: float | None = None, contact_phase: bool = False) -> bool:
         mj = self._mj
         data = self._data
         data.qpos[:] = base_qpos
@@ -192,6 +240,7 @@ class TransitPlanner:
             self._place_payload(base_qpos)
         mj.mj_fwdPosition(self.model, data)
         self._collision_checks += 1
+        self.last_collision_cause = None
         for index in range(data.ncon):
             contact = data.contact[index]
             geom1, geom2 = map(int, contact.geom)
@@ -202,33 +251,56 @@ class TransitPlanner:
             carries = holding and (part1 or part2)
             limit = (self.clearance_m if clearance_m is None else float(clearance_m)) \
                 if (robot1 or robot2) else 0.0
-            # The carried/contacted casting is allowed to touch the robot; anything else
-            # closer than the clearance is a hit.
-            if self._observed is not None and not (
+            # In observed mode, station geometry comes from public depth only.
+            if (contact_phase or self._observed is not None) and not (
                 (robot1 and robot2) or (holding and carries and (robot1 or robot2))
             ):
                 continue
             if robot1 and robot2:
-                if float(contact.dist) > -SELF_CLEARANCE_M:
+                if float(contact.dist) >= SELF_CLEARANCE_M:
                     continue
+                self.last_collision_cause = f"self:{self.model.geom(geom1).name}:{self.model.geom(geom2).name}"
                 return True
             if robot1 or robot2:
                 if part1 or part2:
-                    if holding and (geom2 if part1 else geom1) in self._pad_geoms:
-                        continue
+                    if holding:
+                        if (geom2 if part1 else geom1) in self._pad_geoms:
+                            continue
+                        # Only the V pads may bear against the casting.
+                        self.last_collision_cause = f"nonpad:{self.model.geom(geom1).name}:{self.model.geom(geom2).name}"
+                        return True
                     if float(contact.dist) <= self.clearance_m:
+                        self.last_collision_cause = f"robot_part:{self.model.geom(geom1).name}:{self.model.geom(geom2).name}"
                         return True
                     continue
                 if float(contact.dist) > limit:
                     continue
+                self.last_collision_cause = f"env:{self.model.geom(geom1).name}:{self.model.geom(geom2).name}"
                 return True
             if carries:
                 if float(contact.dist) > self.clearance_m:
                     continue
+                self.last_collision_cause = f"part_env:{self.model.geom(geom1).name}:{self.model.geom(geom2).name}"
                 return True  # carrying: the casting must not touch the environment
+        if contact_phase:
+            return False
         if self._observed is not None:
             geoms = np.concatenate((self._robot_geoms, self._part_geoms)) if holding else self._robot_geoms
-            return self._observed_hits(self._observed, geoms, self.clearance_m)
+            if self._under_desk_box is not None:
+                lo, hi = self._under_desk_box
+                rot = data.geom_xmat[geoms].reshape(-1, 3, 3)
+                ctr = data.geom_xpos[geoms] + np.einsum("nij,nj->ni", rot, self.model.geom_aabb[geoms, :3])
+                ext = np.einsum("nij,nj->ni", np.abs(rot), self.model.geom_aabb[geoms, 3:]) + self.clearance_m
+                if np.any(np.all((ctr + ext >= lo) & (ctr - ext <= hi), axis=1)):
+                    self.last_collision_cause = "under_desk"
+                    return True
+            if self._observed_hits(self._observed, self._robot_geoms, self.clearance_m):
+                self.last_collision_cause = "obs_robot"
+                return True
+            if holding and self._observed_hits(self._observed, self._part_geoms, self.clearance_m):
+                self.last_collision_cause = "obs_part"
+                return True
+            return False
         return False
 
     # ------------------------------------------------------------------ planning
@@ -254,35 +326,40 @@ class TransitPlanner:
         out = [np.asarray(path[0], dtype=np.float64)]
         if not self.valid(out[0]):
             raise ValueError("invalid first command")
-        for a, b in zip(path[:-1], path[1:]):
+        for seg, (a, b) in enumerate(zip(path[:-1], path[1:])):
             a = np.asarray(a, dtype=np.float64)
             b = np.asarray(b, dtype=np.float64)
             steps = max(1, int(np.ceil(float(np.max(np.abs(b - a))) / resolution)))
             for k in range(1, steps + 1):
                 q = b if k == steps else a + (b - a) * (k / steps)
                 if not self.valid(q) or self._checked_collision(q, base_qpos, holding, deadline):
-                    raise ValueError(f"densified frame collides / invalid at {k}/{steps}")
+                    cause = "invalid" if not self.valid(q) else (self.last_collision_cause or "collision")
+                    raise ValueError(
+                        f"densified frame collides / invalid at seg {seg}/{len(path) - 1} step {k}/{steps} ({cause})"
+                    )
                 out.append(q)
         return out
 
     def plan(self, q_start, q_goal, base_qpos, *, holding: bool = False,
              lock_lifter: bool = False,
              max_iters: int = 2200, step: float = 0.15, goal_bias: float = 0.15,
-             shortcut_iters: int = 120, deadline: float | None = None) -> list[np.ndarray] | None:
+             shortcut_iters: int = 120, resolution: float = PATH_RESOLUTION_RAD,
+             deadline: float | None = None) -> list[np.ndarray] | None:
         """Plan within a wall-clock budget, leaving the reason available on failure."""
         self._collision_checks = 0
         self.failure_reason = None
+        self._rng = np.random.default_rng(self._seed)
         if deadline is None:
             deadline = time.monotonic() + PLANNING_TIMEOUT_S
         try:
             return self._plan(q_start, q_goal, base_qpos, holding, lock_lifter,
-                              max_iters, step, goal_bias, shortcut_iters, deadline)
+                              max_iters, step, goal_bias, shortcut_iters, resolution, deadline)
         except PlanningDeadlineExceeded:
             self.failure_reason = "planning_timeout"
             return None
 
     def _plan(self, q_start, q_goal, base_qpos, holding, lock_lifter,
-              max_iters, step, goal_bias, shortcut_iters, deadline):
+              max_iters, step, goal_bias, shortcut_iters, resolution, deadline):
         _check_deadline(deadline)
         measured = np.asarray(q_start, dtype=np.float64)
         q_start = self.measured_start(measured)
@@ -303,14 +380,40 @@ class TransitPlanner:
         if self._checked_collision(q_goal, base_qpos, holding, deadline):
             self.failure_reason = "goal_in_collision"
             return None
-        if self._segment_free(q_start, q_goal, base_qpos, holding, deadline=deadline):
+        if self._segment_free(q_start, q_goal, base_qpos, holding, resolution=resolution, deadline=deadline):
             return [q_start, q_goal]
-        nodes = [q_start]
-        parents = [-1]
+
+        def trace(nodes, parents, idx):
+            out = []
+            while idx >= 0:
+                out.append(nodes[idx])
+                idx = parents[idx]
+            return out
+
+        def nearest_idx(nodes, target):
+            arr = np.asarray(nodes)
+            return int(np.argmin(np.max(np.abs(arr - target), axis=1)))
+
+        def step_towards(q_from, target):
+            direction = target - q_from
+            scale = float(np.max(np.abs(direction)))
+            if scale < 1e-6:
+                return None
+            q_next = np.clip(q_from + direction * min(1.0, step / scale), self._lo, self._hi)
+            if not self.valid(q_next):
+                return None
+            if not self._segment_free(q_from, q_next, base_qpos, holding, resolution=resolution, deadline=deadline):
+                return None
+            return q_next
+
+        nodes_a, parents_a = [q_start], [-1]
+        nodes_b, parents_b = [q_goal], [-1]
+        swapped = False
+        path = None
         for _ in range(max_iters):
             _check_deadline(deadline)
             if self._rng.random() < goal_bias:
-                target = q_goal
+                target = nodes_b[0]
             else:
                 target = self._rng.uniform(self._lo, self._hi)
                 if lock_lifter:
@@ -319,35 +422,50 @@ class TransitPlanner:
                     total = abs(float(target[7:10].sum()))
                     if total > TORSO_SUM_MAX_RAD:
                         target[7:10] *= TORSO_SUM_MAX_RAD / total
-            nearest = min(range(len(nodes)), key=lambda i: float(np.max(np.abs(nodes[i] - target))))
-            direction = target - nodes[nearest]
-            scale = float(np.max(np.abs(direction)))
-            if scale < 1e-6:
-                continue
-            q_new = nodes[nearest] + direction * min(1.0, step / scale)
-            q_new = np.clip(q_new, self._lo, self._hi)
-            if not self.valid(q_new):
-                continue
-            if not self._segment_free(nodes[nearest], q_new, base_qpos, holding, deadline=deadline):
-                continue
-            nodes.append(q_new)
-            parents.append(nearest)
-            if self._segment_free(q_new, q_goal, base_qpos, holding, deadline=deadline):
-                nodes.append(q_goal)
-                parents.append(len(nodes) - 2)
-                break
-        else:
+            idx_a = nearest_idx(nodes_a, target)
+            q_new = step_towards(nodes_a[idx_a], target)
+            if q_new is not None:
+                nodes_a.append(q_new)
+                parents_a.append(idx_a)
+                idx_a_new = len(nodes_a) - 1
+                idx_b = nearest_idx(nodes_b, q_new)
+                # Greedy RRT-Connect from tree B toward q_new.
+                connected = False
+                for _ in range(16):
+                    _check_deadline(deadline)
+                    dist = float(np.max(np.abs(q_new - nodes_b[idx_b])))
+                    if dist <= step * 2.0 and self._segment_free(
+                        nodes_b[idx_b], q_new, base_qpos, holding, resolution=resolution, deadline=deadline
+                    ):
+                        connected = True
+                        break
+                    q_b = step_towards(nodes_b[idx_b], q_new)
+                    if q_b is None:
+                        break
+                    nodes_b.append(q_b)
+                    parents_b.append(idx_b)
+                    idx_b = len(nodes_b) - 1
+                    if float(np.max(np.abs(q_new - q_b))) < 1e-6:
+                        connected = True
+                        break
+                if connected:
+                    branch_a = trace(nodes_a, parents_a, idx_a_new)
+                    branch_b = trace(nodes_b, parents_b, idx_b)
+                    if not swapped:
+                        branch_a.reverse()
+                        path = branch_a + branch_b
+                    else:
+                        branch_b.reverse()
+                        path = branch_b + branch_a
+                    break
+            nodes_a, parents_a, nodes_b, parents_b = nodes_b, parents_b, nodes_a, parents_a
+            swapped = not swapped
+        if path is None:
             self.failure_reason = "no_path"
             return None
-        path = [nodes[-1]]
-        index = parents[-1]
-        while index >= 0:
-            path.append(nodes[index])
-            index = parents[index]
-        path.reverse()
-        return self._shortcut(path, base_qpos, holding, shortcut_iters, deadline)
+        return self._shortcut(path, base_qpos, holding, shortcut_iters, resolution, deadline)
 
-    def _shortcut(self, path, base_qpos, holding, iterations, deadline):
+    def _shortcut(self, path, base_qpos, holding, iterations, resolution, deadline):
         if len(path) <= 2:
             return path
         path = list(path)
@@ -357,7 +475,7 @@ class TransitPlanner:
             j = int(self._rng.integers(i + 1, len(path)))
             if j - i <= 1:
                 continue
-            if self._segment_free(path[i], path[j], base_qpos, holding, deadline=deadline):
+            if self._segment_free(path[i], path[j], base_qpos, holding, resolution=resolution, deadline=deadline):
                 path = path[: i + 1] + path[j:]
         return path
 

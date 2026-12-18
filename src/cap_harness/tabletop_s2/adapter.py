@@ -87,7 +87,7 @@ def _supported_head_depth(depth: np.ndarray) -> np.ndarray:
     padded = np.pad(measured, 1)
     height, width = measured.shape
     supported = np.zeros(measured.shape, dtype=bool)
-    # Head depth is quantized in mm and its stereo noise grows with range squared.
+    # Stereo depth is quantized in mm and its noise grows with range squared.
     # Require just one consistent neighbor so a one-pixel-wide edge survives.
     tolerance = 0.003 + 0.015 * np.square(measured)
     for dy, dx in ((-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)):
@@ -251,6 +251,7 @@ class TabletopS2Adapter:
         self._base_yaw_delta_rad = 0.0
         self._rotary_streak = 0
         self._rotary_ref_ok = False
+        self._rotary_samples = deque(maxlen=48)
         if self._fixed_base:
             self._park_right_arm()
             self._initial_disk_z = float(plant.data.body("workpiece").xpos[2])
@@ -389,7 +390,7 @@ class TabletopS2Adapter:
         frame = observations.get_camera_rgbd(plant, name, include_cloud=False)
         return CameraObservation(
             rgb=frame["rgb"],
-            depth_m=_supported_head_depth(frame["depth"]) if name == HEAD_CAMERA else frame["depth"],
+            depth_m=_supported_head_depth(frame["depth"]),
             intrinsics=frame["K"],
             frame=f"camera/{name}",
             camera_pose=matrix_to_pose(frame["T_base_cam"], frame=self.BASE_FRAME),
@@ -406,6 +407,12 @@ class TabletopS2Adapter:
         qpos = plant.model.key("installed").qpos.copy()
         for name, value in zip(prop["joint_names"], prop["qpos"]):
             qpos[plant.model.joint(name).qposadr[0]] = float(value)
+        # The arm encoder list omits the jaw. Each opposed slide follows
+        # half the public piston stroke (station.xml piston_to_* couplings).
+        stroke = float(np.clip(prop["jaw_position_m"], 0.0, JAW_STROKE_M))
+        qpos[plant.model.joint("piston_travel").qposadr[0]] = stroke
+        for side in ("negative", "positive"):
+            qpos[plant.model.joint(f"pneumatic_slide_{side}").qposadr[0]] = 0.5 * stroke
         return qpos
 
     def _robot_state(self) -> RobotState:
@@ -430,6 +437,11 @@ class TabletopS2Adapter:
             timestamp_s=float(prop["t"]),
             embodiment=self.embodiment,
         )
+
+    def jaw_opening(self) -> float:
+        """Read the public piston encoder without recomputing full arm FK."""
+        prop = self._runtime[1].get_proprioception(self._require_plant())
+        return float(np.clip(1.0 - prop["jaw_position_m"] / JAW_STROKE_M, 0.0, 1.0))
 
     def get_robot_state(self) -> RobotState:
         return self._robot_state()
@@ -522,6 +534,17 @@ class TabletopS2Adapter:
                 valid = (ok and bool(evidence.get("in_window")) and bool(evidence.get("at_rest"))
                          and not np.any(support[1:3] > 0.0) and support[3] > 0.0)
                 self._rotary_streak = self._rotary_streak + 1 if valid else 0
+                # Post-episode diagnosis only. Do not expose audit fields to policy tools.
+                self._rotary_samples.append({
+                    "sample": i, "time_s": round(float(audit.time[i]), 4),
+                    "reference_ok": bool(ok), "streak": self._rotary_streak,
+                    "jaw_N": [round(float(v), 4) for v in support[1:3]],
+                    "rotary_N": round(float(support[3]), 4),
+                    **{k: evidence.get(k) for k in (
+                        "depth_mm", "lateral_mm", "tilt_deg", "clock_error_deg",
+                        "at_rest", "in_window", "failed",
+                    )},
+                })
                 ok = self._rotary_streak >= STABLE_SEAT_SAMPLES
             if ok:
                 self._rotary_ok = True
@@ -612,6 +635,10 @@ class TabletopS2Adapter:
             "right_park_max_error_rad": round(right_peak, 5),
             "fixed_base": fixed,
             "rotary_evidence": self._rotary_evidence,
+            "rotary_samples": list(self._rotary_samples),
+            # Diagnosis only, after the episode. The strict rotary latch
+            # above still requires consecutive released, supported samples.
+            "rotary_final_evidence": self._score_seat("rotary")[1] if fixed and not rotary_ok else None,
             "spindle_evidence": spindle_evidence,
             "replicate": getattr(self._plant, "replicate", None),
         }
@@ -1036,6 +1063,7 @@ class TabletopS2Adapter:
     def move_observed(
         self, target_pose: Pose, points: np.ndarray, *, linear: bool,
         payload_pose: Pose | None, max_steps: int, check_clearance: bool,
+        pregrasp_seed: tuple[float, ...] | None = None,
     ) -> ExecutionResult:
         """Execute through the Gate drivers seeded by calibrated encoder state."""
         from cap_harness.geometry import pose_to_matrix
@@ -1045,6 +1073,7 @@ class TabletopS2Adapter:
         driver = FixedRobotDrivers(self)
         driver.public_qpos = self.encoder_qpos()
         driver.max_steps = max_steps
+        driver.transit_seed = pregrasp_seed
         holding = payload_pose is not None
         if holding:
             pose = pose_to_matrix(payload_pose)
