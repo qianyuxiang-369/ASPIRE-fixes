@@ -73,6 +73,7 @@ def station():
         commands=[],
         boxes=[],
         rgb=np.arange(12, dtype=np.uint8).reshape(2, 2, 3),
+        intrinsics=dict(fx=10.0, fy=11.0, cx=1.0, cy=1.0, width=2, height=2),
         depth=np.array([[1.0, 2.0], [0.0, np.nan]], np.float32),
         xyz=np.array([[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]], dtype=">f4"),
         colors=np.array([[0, 1, 255], [3, 4, 5]], dtype=np.uint8),
@@ -145,7 +146,7 @@ def station():
                         camera=body["camera"],
                         timestamp=1,
                         camera_pose=s.pose,
-                        intrinsics=dict(fx=10.0, fy=11.0, cx=1.0, cy=1.0, width=2, height=2),
+                        intrinsics=s.intrinsics,
                         rgb=_array(s.rgb),
                         depth=None if s.depth is None else _array(s.depth),
                     )
@@ -459,6 +460,18 @@ def test_record_types_match_sdk_and_nullable_depth(station, native):
     assert policy(native, example)["result"]["summary"]["valid_fraction"] == 0
 
 
+def test_nan_mask_for_invalid_depth(native):
+    assert "nan" in native.call("get_capability_graph").structuredContent["sdk_policy"]["numpy"]
+    reply = policy(
+        native,
+        """d = np.array([0.25, 1.0, 2.5, 0, np.nan])
+masked = np.where(np.isfinite(d) & (d > 0), d, np.nan)
+result = [np.nanmedian(masked), np.nanmean(masked), masked[3]]""",
+    )
+    assert reply["ok"] and not reply["calls"]
+    assert reply["result"] == [1.0, 1.25, {"nonfinite": "nan"}]
+
+
 def test_allowed_numpy_dtypes_as_values_and_constructors(native):
     names = ("float32", "float64", "int32", "int64", "uint8", "uint16", "bool_")
     graph = native.call("get_capability_graph").structuredContent["sdk_policy"]
@@ -724,6 +737,48 @@ def test_shutdown_stops_active_motion_only(station):
         result = future.result(timeout=5)
         assert not result.success and result.error.code == "CANCELLED"
         assert station.stopped.is_set()
+
+
+def test_codex_image_mode_keeps_full_json_and_jpeg_per_request(station):
+    with TestClient(create_app(PyRobotSession(station.robot))) as client:
+
+        def program(code, *, codex):
+            headers = {"accept": "application/json, text/event-stream"}
+            if codex:
+                headers["X-ASPIRE-Image-Mode"] = "content"
+            response = client.post(
+                "/mcp/",
+                headers=headers,
+                json=dict(
+                    jsonrpc="2.0",
+                    id=1,
+                    method="tools/call",
+                    params=dict(name="cap_run_program", arguments={"code": code}),
+                ),
+            )
+            return response.json()["result"]
+
+        code = 'result = pyrobot.capture("head")'
+        image = program(code, codex=True)
+        assert "structuredContent" not in image
+        payload, label, jpeg = image["content"]
+        assert label["text"].startswith("camera: head")
+        assert (
+            jpeg["mimeType"] == "image/jpeg" and base64.b64decode(jpeg["data"])[:2] == b"\xff\xd8"
+        )
+        value = json.loads(payload["text"])
+        assert value["ok"] and value["calls"] == [{"tool": "pyrobot.capture", "ok": True}]
+        ref = value["result"]["data"]["depth"]["ref"]
+        # A transcription error must fail without expiring the original frame.
+        typo = program(f'result = load_array("{ref[:10]}{ref[11:]}")[0, 0]', codex=True)
+        assert "unknown or expired array reference" in typo["structuredContent"]["error"]
+        reuse = program(f'result = load_array("{ref}")[0, 0]', codex=True)
+        assert reuse["structuredContent"]["result"] == station.depth[0, 0]
+        assert reuse["structuredContent"]["calls"] == []
+        assert station.paths.count(("POST", "/robot/capture")) == 1
+        ordinary = program(code, codex=False)
+        assert ordinary["structuredContent"] == json.loads(ordinary["content"][0]["text"])
+        assert ordinary["content"][-1] == jpeg
 
 
 def test_sdk_http_transport_all_direct_tools_and_examples(station):

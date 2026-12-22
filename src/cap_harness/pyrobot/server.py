@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import asynccontextmanager
 import inspect
 from pathlib import Path
@@ -106,6 +106,22 @@ class PyRobotBridge(CapMcpBridge):
             )
         )
         return specs
+
+    def call(self, name: str, arguments: Mapping[str, Any] | None = None) -> Any:
+        from mcp.server.lowlevel.server import request_ctx
+
+        reply = super().call(name, arguments)
+        # Codex 0.177 prefers structuredContent and drops sibling image blocks.
+        # The first text block already contains the full JSON result.
+        ctx = request_ctx.get(None)
+        if (
+            ctx is not None
+            and ctx.request is not None
+            and ctx.request.headers.get("x-aspire-image-mode") == "content"
+            and any(block.type == "image" for block in reply.content)
+        ):
+            reply.structuredContent = None
+        return reply
 
     def _run_sdk(self, name: str, args: dict[str, Any]):
         invocation = Invocation(self.session)

@@ -35,7 +35,25 @@ export UV_PROJECT_ENVIRONMENT="$VIRTUAL_ENV"
 .venv-pyrobot/bin/python -m cap_harness.pyrobot.server --backend-url "$PYROBOT_URL"
 ```
 
-在第二个终端运行已登录的 Codex CLI。以下命令创建一次性 Agent 任务；去掉 `exec` 进入交互模式。若服务使用了其他 `--port`，设置同值的 `ASPIRE_PYROBOT_PORT`。
+在第二个终端运行 Codex CLI。PyRobot 启动器默认使用 OpenAI 的 `gpt-6-luna`，推理强度为 `high`，不修改全局 Codex 配置。用 `codex login status` 检查登录状态，未登录时运行 `codex login`。模型提供方会接收任务、工具结果和相机预览，真机测试前确认现场允许发送这些数据。
+
+<details>
+<summary>可选：通过 Pyromind 使用 DeepSeek Flash</summary>
+
+仅在需要 `deepseek/deepseek-flash` 时设置以下环境变量。若仓库根目录已有网关地址匹配的私有 `.env.llm`，只需执行第一行。密钥文件不要提交。
+
+```bash
+export ASPIRE_PYROBOT_PROVIDER=pyromind
+export LLM_BASE_URL="${LLM_BASE_URL:-https://token-plan-cn-east-1.pyromind-asia.cn/v1}"
+read -rsp 'Pyromind API key: ' OPENAI_API_KEY && echo
+export OPENAI_API_KEY
+```
+
+启动器优先使用成对设置的环境变量。执行 `unset ASPIRE_PYROBOT_PROVIDER` 后，下一次启动恢复 GPT-6 Luna。
+
+</details>
+
+以下命令创建一次性 Agent 任务。去掉 `exec` 进入交互模式。若服务使用了其他 `--port`，设置同值的 `ASPIRE_PYROBOT_PORT`。
 
 ```bash
 scripts/start_pyrobot_agent.sh exec --approve-program '读取可用手臂的状态，拍摄头部相机图像，报告实测末端位姿和深度有效比例'
@@ -123,6 +141,10 @@ result = {"capture": shot, "median_m": median_m}
 
 策略内的 `rgb`、`depth`、`xyz` 均为 SDK 返回的原始 NumPy 数组。MCP 为每次成功 `capture` 附带相机名、调用序号和时间戳标注的 JPEG 预览（最长边 960 像素，仅供视觉预览，不影响原始坐标和内参）。
 
+Codex CLI 0.177.4 在同时收到 `structuredContent` 和图像块时可能只转发结构化字段。启动器通过 `X-ASPIRE-Image-Mode: content` 请求兼容模式。仅含图回复省略重复的 `structuredContent`，第一个文本块仍包含完整 JSON，后面依次是相机说明和 JPEG。无图回复和未设置该请求头的客户端保持原格式。直接返回 `load_array(ref)` 会得到数组引用，不能代替采图回复中的预览。
+
+GPT-6 Luna 通过 `functions.exec` 调用 MCP 时，启动器会提示 Agent 在 JavaScript 层分别输出 JSON、相机说明和 `image(block)`。直接 `text(reply)` 会把 JPEG 编成文本，模型收不到可看的图像。跨策略时用 `store` 和 `load` 保留解析后的 JSON，按实际返回结构取出同帧的 `ref`，通过 `JSON.stringify(ref)` 写入下一段 Python 策略。遇到 `unknown or expired array reference` 时，先逐字符核对引用，再检查是否切换过服务会话。
+
 放入 `result` 的数组会以原始字节保存至服务私有临时目录，MCP 返回 `ref`、`shape`、`dtype`、`order` 和 `nbytes`。后续策略使用 `load_array(ref)` 读回只读数组；直接 MCP 工具 `cap_read_array(ref, offset=0, length=65536)` 返回 C 序原始字节的 Base64，按 `next_offset` 读至 `null`，无损保留字节序、NaN 位模式和空数组。标量非有限浮点以 `{"nonfinite": "nan"}` 等标记序列化。正常关闭服务时清理临时目录并使引用失效。
 
 ### 运动权限与场景有效性
@@ -144,10 +166,10 @@ result = {"capture": shot, "median_m": median_m}
 
 ## 真实 Code Agent 与本机模拟后端
 
-需要本机已登录的 Codex CLI 和模型网络访问，显式运行：
+需要本机安装 Codex CLI 并按上文配置模型。下面的测试使用合成 RGB-D 和本机模拟后端，会调用真实模型并消耗额度。
 
 ```bash
-.venv-pyrobot/bin/python -I -m pytest -q -s tests/pyrobot_agent_e2e.py
+.venv-pyrobot/bin/python -I -m pytest -q -s tests/pyrobot_agent_e2e.py -k test_visual_localization
 ```
 
-每个用例在本机随机端口启动独立 HTTP 模拟后端、原版 SDK 会话和 PyRobot MCP 服务，通过 `scripts/start_pyrobot_agent.sh exec --approve-program` 发送中文任务并记录产物到 `outputs/pyrobot-agent/`。
+视觉用例验证模型能通过 MCP 识别红色目标形状、自选像素、复用同帧深度并计算基座坐标。去掉 `-k test_visual_localization` 可运行全部用例。每个用例在本机随机端口启动独立 HTTP 模拟后端、原版 SDK 会话和 PyRobot MCP 服务，通过 `scripts/start_pyrobot_agent.sh exec --approve-program` 发送中文任务并记录产物到 `outputs/pyrobot-agent/`。
