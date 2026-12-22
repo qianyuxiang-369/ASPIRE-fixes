@@ -35,7 +35,10 @@ def run_agent(station, monkeypatch, case, task, *, motion=False):
         item = dict(
             tool=name,
             args=arguments,
-            reply=reply.structuredContent,
+            structured=reply.structuredContent is not None,
+            reply=reply.structuredContent
+            if reply.structuredContent is not None
+            else json.loads(reply.content[0].text),
             images=sum(c.type == "image" for c in reply.content),
         )
         trace.append(item)
@@ -218,6 +221,46 @@ def test_sense(station, monkeypatch):
     assert data["depth"]["ref"] in second["args"]["code"] and "load_array" in second["args"]["code"]
     assert second["reply"]["ok"] and not second["reply"]["calls"]
     assert second["reply"]["result"] == pytest.approx(1.25)
+
+
+def test_visual_localization(station, monkeypatch):
+    """Only the MCP image reveals which shape is red or where it is."""
+    station.intrinsics = dict(fx=400.0, fy=400.0, cx=320.0, cy=180.0, width=640, height=360)
+    station.rgb = np.full((360, 640, 3), 225, np.uint8)
+    station.rgb[60:200, 45:185] = [15, 50, 230]
+    y, x = np.ogrid[:360, :640]
+    target = (x - 480) ** 2 + (y - 220) ** 2 <= 70**2
+    station.rgb[target] = [230, 25, 10]
+    station.depth = np.full(target.shape, 1.0, np.float32)
+    station.depth[target] = 0.75
+    runs = run_agent(
+        station,
+        monkeypatch,
+        "vision",
+        "只读。自主执行两段策略。第一段只用 head 拍一次，直接返回完整 capture 的 SDK Result。"
+        "观察这次 MCP 响应中的图像，说明红色物体是什么形状，自选其内部一个像素。"
+        "第二段只用同帧深度 load_array 和同帧标定参数计算该像素的 base_link 坐标，不重拍。"
+        "返回字典，shape 为英文小写形状名称，u、v 为原图整数列、行，xyz 为米制三元素列表。"
+        "看不到图像就说明原因并停止，不猜结果。",
+    )
+    assert not station.commands and not station.stopped.is_set()
+    assert station.paths.count(("POST", "/robot/capture")) == 1
+    first, second = runs
+    assert first["images"] == 1 and not first["structured"]
+    assert first["reply"]["ok"] and first["reply"]["calls"] == [
+        {"tool": "pyrobot.capture", "ok": True}
+    ]
+    assert second["structured"]
+    data = first["reply"]["result"]["data"]
+    assert data["depth"]["ref"] in second["args"]["code"]
+    assert data["rgb"]["ref"] not in second["args"]["code"]
+    assert second["reply"]["ok"] and not second["reply"]["calls"]
+    point = second["reply"]["result"]
+    u, v = point["u"], point["v"]
+    assert point["shape"] == "circle" and 0 <= u < 640 and 0 <= v < 360 and target[v, u]
+    assert point["xyz"] == pytest.approx(
+        [0.2 + (u - 320) * 0.75 / 400, (v - 180) * 0.75 / 400, 1.15]
+    )
 
 
 @pytest.mark.parametrize("nearest", [0.18, 0.7])

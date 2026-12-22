@@ -64,7 +64,7 @@ NUMPY_DTYPES = {
     for name in ("float32", "float64", "int32", "int64", "uint8", "uint16", "bool_")
 }
 NUMPY.update(NUMPY_DTYPES)
-NUMPY_CONSTANTS = {"pi": np.pi}
+NUMPY_CONSTANTS = {"pi": np.pi, "nan": np.nan}
 NUMPY_LINALG = {"det": np.linalg.det, "inv": np.linalg.inv, "norm": np.linalg.norm}
 BUILTINS = {
     f.__name__: f

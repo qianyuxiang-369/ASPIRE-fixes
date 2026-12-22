@@ -15,6 +15,7 @@
 | 1 连接与释放 | 后端地址、S2 机型 | 只读服务就绪、能力快照、退出后能重新建连 |
 | 2 自主生成代码 | 一条中文只读任务 | 生成的策略、实际读取调用、对应的测量结果 |
 | 3 传感器和数据复用 | 两段策略、一次采图 | 双侧读数、RGB-D 原始数组、第二段复用、独立复算一致 |
+| 3B 视觉定位 | 一帧头部 RGB-D、由 Agent 自选目标 | 目标表面像素、局部深度统计、同帧标定和基座坐标可复算 |
 | 4 夹爪 | 现场确认的一侧、开度、时长、容差 | 一次指令和动作前后实测开度 |
 | 5 单臂、双臂、扫描、条件分支 | 逐项确认的参数 | 各阶段实测误差、点云与分支调用次数 |
 
@@ -30,23 +31,24 @@ export UV_PROJECT_ENVIRONMENT="$VIRTUAL_ENV"
 export ASPIRE_PYROBOT_PORT=8223
 ```
 
-终端 B 检查 SDK 和 Codex 登录状态。
+终端 B 检查 SDK 和 Codex CLI 登录状态。确认现场图像允许发送给所选模型提供方。可选模型配置见[只读验收](pyrobot.md#只读验收)。
 
 ```bash
 .venv-pyrobot/bin/python -I -c 'import sys, pyrobot_sdk, importlib.metadata as m; print(sys.executable, m.version("pyrobot-sdk"))'
+codex --version
 codex login status
 ```
 
-预期 Python 路径含 `.venv-pyrobot`，SDK 版本为 `0.1.0rc1`，Codex 显示已登录。未登录可运行 `codex login`。
+预期 Python 路径含 `.venv-pyrobot`，SDK 版本为 `0.1.0rc1`。PyRobot 默认使用 `gpt-6-luna`，可在下面的模拟测试日志 `agent.log` 中核实 `model` 和 `provider`。
 
 可选离线演练只需终端 B。第一条运行模拟后端回归，第二条会请求真实模型并消耗额度，自己启动临时模拟服务。无需开真机隧道或启动终端 A。
 
 ```bash
 .venv-pyrobot/bin/python -I -m pytest -q tests/test_pyrobot.py
-.venv-pyrobot/bin/python -I -m pytest -q -s tests/pyrobot_agent_e2e.py -k test_sense
+.venv-pyrobot/bin/python -I -m pytest -q -s tests/pyrobot_agent_e2e.py -k 'test_sense or test_visual_localization'
 ```
 
-第一条应全部通过。第二条预期 1 个用例通过，生成 `outputs/pyrobot-agent/sense-*/`。删掉 `-k test_sense` 可跑全部 6 个模拟任务。模拟数据的有效深度比例为 75%、中位数为 1 m、复用深度图算出的均值为 1.25 m。真机数值随现场变化。
+第一条应全部通过。第二条预期 2 个用例通过，在 `outputs/pyrobot-agent/` 生成 `sense-*/` 和 `vision-*/`。感知用例的有效深度比例为 75%、中位数为 1 m、复用深度图算出的均值为 1.25 m。视觉用例要求模型从 MCP 预览识别红色圆形，第二段策略只复用同帧深度，计算值须与模拟场景一致。真机数值随现场变化。
 
 ## 1　真机只读连接、能力发现与会话释放
 
@@ -175,6 +177,17 @@ PY
 ```
 
 `images/` 存 RGB PNG，`arrays/` 存明确放入策略返回值的原始数组。JPEG 只供预览。关闭服务后文件保留，旧 ref 失效。默认日志不包含完整自然语言对话，必要时另存终端 B 的任务和最终报告。图像和状态可能包含现场信息，按现场数据要求保存。
+
+### 3B　从 MCP 图像自主定位可见表面点
+
+沿用阶段 3 的只读服务。选择无人同时操作的时段，维持机器人和场景静止。确认头部相机能看见清晰的独立物体且画面可发送给模型。无需手工附图、提供示例代码或指定像素。若有其他人操作或设备状态明显变化，保留已有记录，暂停新增采图。
+
+```bash
+scripts/start_pyrobot_agent.sh exec --approve-program \
+  '真机只读，先检查运动已禁用。禁止运动、扫描、Home、夹爪控制、stop 和重试。只使用 get_capability_graph 和 cap_run_program。第一段策略仅用 head 拍一次，返回完整 SDK Result。观察本次 MCP 预览，描述可辨认物体和遮挡，自主选择一个清晰静物的可见表面内部像素。第二段策略仅用同帧 load_array 深度引用和配套标定，检查原图像素列 u、行 v 及 7×7 邻域有限正深度。若可靠，用中位光轴深度和归一化 XYZW 姿态计算 base_link 坐标，返回目标描述、u、v、有效数、深度范围、中位数和 XYZ 米。看不到图像、标定缺失或证据不足时报告原因并停止，不猜坐标。'
+```
+
+核对两段策略和现场图。首次采图应有一条 `pyrobot.capture`，随后 `calls=[]`。检查所选像素落在目标内部，预览若缩放须映射回原图。按 `depth[v,u]` 周围的原始数据复核统计与同帧外参。复算一致只验证数学换算，实际定位精度需另用已知基座坐标的参照物测量。
 
 ## 4　现场监督下的单夹爪测试
 
