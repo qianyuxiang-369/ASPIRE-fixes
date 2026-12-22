@@ -410,10 +410,13 @@ class CapMcpBridge:
 
 
 def create_mcp_transport(session: LiveAgentSession) -> tuple[Any, Any]:
+    return bridge_transport(CapMcpBridge(session))
+
+
+def bridge_transport(bridge: CapMcpBridge) -> tuple[Any, Any]:
     from mcp.server.lowlevel import Server
     from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 
-    bridge = CapMcpBridge(session)
     server = Server("cap", version="0.1.0")
 
     @server.list_tools()

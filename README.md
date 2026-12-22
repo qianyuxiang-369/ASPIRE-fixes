@@ -191,6 +191,12 @@ verified final tightness. Re-ground the current scene and verify the actual outc
 > [!WARNING]
 > ASPIRE executes language-model-generated Python with full import access. Trial processes and watchdogs are not a security sandbox. Run generated code on an isolated host without credentials or sensitive mounts, restrict network access, and never grant a simulation agent access to physical hardware. Real-robot work requires the controls in [`aspire/real/AGENTS.md`](https://github.com/NVlabs/ASPIRE/blob/v0.1/aspire/real/AGENTS.md) and separate operator authorization.
 
+### Run a PyRobot SDK session
+
+Use the dedicated `.venv-pyrobot` environment for PyRobot development, tests, and services.
+Start with the [SDK setup and read-only example](docs/pyrobot.md), then follow the
+[S2 acceptance guide](docs/pyrobot_acceptance.md).
+
 ## Contribution Guidelines
 
 Start with [CONTRIBUTING.md](https://github.com/NVlabs/ASPIRE/blob/v0.1/CONTRIBUTING.md). Third-party contributions must include a Developer Certificate of Origin sign-off.
