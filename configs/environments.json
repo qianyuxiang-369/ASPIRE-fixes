@@ -21,12 +21,6 @@
       "extras": [],
       "client_only": true,
       "external_bootstrap": "scripts/bootstrap_behavior.sh"
-    },
-    "robocasa365": {
-      "venv": ".venv-robocasa",
-      "extras": [],
-      "client_only": true,
-      "external_bootstrap": "scripts/bootstrap_robocasa.sh"
     }
   },
   "providers": {

@@ -15,3 +15,22 @@ validation-output/
 .behavior-appdata/
 .cache/
 .env*
+
+# local benchmark logs and policy run artifacts
+logs/
+runs/
+
+# OS metadata and local reference documents/archives
+.DS_Store
+ASPIRE.pdf
+third_party/Fenglong_EdenSim/
+third_party/RoboDojo/
+third_party/robocasa365/
+third_party/robosuite-upstream/
+third_party/机器人统一接口/
+
+# heavy rendered videos and binary report exports
+reports/s2_tabletop/videos/*.mp4
+reports/analysis/*.pdf
+reports/analysis/*.pptx
+reports/analysis/*.docx

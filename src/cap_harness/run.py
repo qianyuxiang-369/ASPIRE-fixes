@@ -20,9 +20,6 @@ from .runtime import ProgramExecutionResult, ProgramExecutor
 
 DEFAULT_MAX_STEPS = 1000
 
-DEFAULT_ROBOCASA365_EPISODE_CACHE = Path("outputs/episode-cache/robocasa365")
-"""Pin directory for robocasa365 episodes: one snapshot per (split, task, seed)."""
-
 _CLOSE_AFTER_RECORDING = frozenset({"behavior"})
 """Benchmarks whose simulator must outlive artifact finalization (Isaac Sim ends the process)."""
 BEHAVIOR_VIDEO_FRAME_STRIDE = 3
@@ -35,7 +32,6 @@ class RunOutcome:
     task_success: bool | None
     protocol_success: bool | None
     termination_reason: str
-    success_observed_step: int | None = None
 
 
 def run_program_with_api(
@@ -81,8 +77,6 @@ def run_program(
     camera_height: int = 512,
     model_trace: Path | None = None,
     init_mode: str = "saved",
-    episode_cache_dir: Path | None = None,
-    split: str | None = None,
     flat_layout: bool = False,
     capture_videos: bool = True,
     station: str = "yam-example",
@@ -90,16 +84,12 @@ def run_program(
     allow_motion: bool = False,
 ) -> RunOutcome:
     """Run an episode, using its task horizon when max_steps is not supplied."""
-    if benchmark not in {"behavior", "libero-pro", "robocasa365", "robosuite", "yam_real"}:
-        raise ValueError(
-            "benchmark must be behavior, libero-pro, robocasa365, robosuite, or yam_real"
-        )
+    if benchmark not in {"behavior", "libero-pro", "robosuite", "yam_real"}:
+        raise ValueError("benchmark must be behavior, libero-pro, robosuite, or yam_real")
     if init_mode not in {"saved", "seeded"}:
         raise ValueError("init_mode must be 'saved' or 'seeded'")
-    if init_mode != "saved" and benchmark not in {"libero-pro", "robocasa365"}:
-        raise ValueError(
-            "init_mode 'seeded' is only supported for the libero-pro and robocasa365 benchmarks"
-        )
+    if init_mode != "saved" and benchmark != "libero-pro":
+        raise ValueError("init_mode 'seeded' is only supported for the libero-pro benchmark")
     if seed < 0:
         raise ValueError("seed must be non-negative")
     if max_steps is not None and max_steps <= 0:
@@ -134,15 +124,6 @@ def run_program(
         metadata = registry.resolve(suite, task_id)
         adapter_type = YamRealAdapter
         extension_allowlist = YAM_REAL_PUBLIC_TOOL_NAMES
-    elif benchmark == "robocasa365":
-        from .registry import ROBOCASA365_PUBLIC_TOOL_NAMES
-        from .robocasa365.adapter import RoboCasa365Adapter
-        from .robocasa365.registry import RoboCasa365TaskRegistry
-
-        registry = RoboCasa365TaskRegistry()
-        metadata = registry.resolve(suite, task_id)
-        adapter_type = RoboCasa365Adapter
-        extension_allowlist = ROBOCASA365_PUBLIC_TOOL_NAMES
     else:
         from cap_harness.registry import ROBOSUITE_PUBLIC_TOOL_NAMES
         from cap_harness.robosuite.adapter import RobosuiteAdapter
@@ -266,16 +247,6 @@ def run_program(
             }
             if benchmark == "libero-pro":
                 adapter_kwargs["init_mode"] = init_mode
-            if benchmark == "robocasa365":
-                # 'saved' pins each (task, seed, split) to one persisted episode.
-                # The default cache dir lives here, not in the CLI, so every
-                # caller of run_program -- batch workers, validation scripts,
-                # notebooks -- gets pinned episodes, not just CLI users.
-                adapter_kwargs["init_mode"] = init_mode
-                adapter_kwargs["episode_cache_dir"] = (
-                    episode_cache_dir or DEFAULT_ROBOCASA365_EPISODE_CACHE
-                )
-                adapter_kwargs["split"] = split
             if benchmark == "yam_real":
                 from .yam_real.station import build_real_station
 
@@ -382,11 +353,9 @@ def run_program(
                 ik_providers=ik_providers,
                 trajectory_planning_providers={"curobo": curobo},
                 integrated_pose_planning_providers={"curobo-integrated": curobo},
-                default_camera=(
-                    adapter.native_env.config.camera.role
-                    if benchmark == "yam_real"
-                    else ("robot0_agentview_center" if benchmark == "robocasa365" else "agentview")
-                ),
+                default_camera=adapter.native_env.config.camera.role
+                if benchmark == "yam_real"
+                else "agentview",
                 recorder=recorder,
             )
         tools = api.register_tools(
@@ -424,7 +393,6 @@ def run_program(
             error=error,
             cleanup_errors=tuple(cleanup_errors),
             success_observed_step=getattr(adapter, "success_observed_step", None),
-            episode_fingerprint=getattr(adapter, "episode_fingerprint", None),
         )
     except KeyboardInterrupt:
         if adapter is not None:
@@ -443,7 +411,6 @@ def run_program(
             program_result=execution,
             error={"type": "KeyboardInterrupt", "message": "execution interrupted"},
             cleanup_errors=tuple(cleanup_errors),
-            episode_fingerprint=getattr(adapter, "episode_fingerprint", None),
         )
         raise
     except StepLimitReached as exc:
@@ -468,7 +435,6 @@ def run_program(
             error={"type": type(exc).__name__, "message": str(exc)},
             cleanup_errors=tuple(cleanup_errors),
             success_observed_step=getattr(adapter, "success_observed_step", None),
-            episode_fingerprint=getattr(adapter, "episode_fingerprint", None),
         )
     except Exception as exc:
         save_protocol_evidence(False)
@@ -483,7 +449,6 @@ def run_program(
         task_success=task_success,
         protocol_success=protocol_success,
         termination_reason=termination_reason,
-        success_observed_step=getattr(adapter, "success_observed_step", None),
     )
 
 

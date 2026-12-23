@@ -56,18 +56,6 @@ ROBOSUITE_PUBLIC_TOOL_NAMES = frozenset(
 )
 """Nonprivileged Robosuite metadata extensions."""
 
-ROBOCASA365_PUBLIC_TOOL_NAMES = frozenset(
-    {
-        "robocasa365.get_base_pose",
-        "robocasa365.get_controller_metadata",
-        "robocasa365.get_task_metadata",
-        "robocasa365.move_torso",
-        "robocasa365.navigate_to_pose",
-        "robocasa365.reset_torso",
-    }
-)
-"""Nonprivileged RoboCasa365 metadata, Omron mobile base, and torso extensions."""
-
 BEHAVIOR_PUBLIC_TOOL_NAMES = frozenset(
     {
         "behavior.get_base_pose",
@@ -91,7 +79,6 @@ _APPROVED_EMBODIMENT_PREFIXES = (
     "behavior.",
     "yam_real.",
     "libero.",
-    "robocasa365.",
     "robosuite.",
 )
 
