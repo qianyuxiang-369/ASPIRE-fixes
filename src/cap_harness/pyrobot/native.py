@@ -340,6 +340,11 @@ class Invocation:
         self.frames: dict[str, object] = {}
 
     def call(self, name: str, *args, **kwargs):
+        if name in MOTIONS and any(not c["ok"] for c in self.calls):
+            raise RuntimeError(
+                f"Policy interrupted before {name} after an SDK failure. "
+                "Check calls and feedback before planning recovery in a new policy."
+            )
         trace: dict = {"tool": "pyrobot." + name, "ok": False}
         self.calls.append(trace)
         if name == "stop":

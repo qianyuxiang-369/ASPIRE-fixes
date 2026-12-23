@@ -11,6 +11,7 @@ import tempfile
 import threading
 
 import numpy as np
+from pyrobot_sdk import Observation
 
 CHUNK_BYTES = 65536
 
@@ -27,20 +28,38 @@ class ArrayStore:
             self._directory = tempfile.TemporaryDirectory(prefix="aspire-pyrobot-")
             self._root = Path(self._directory.name)
         self._paths: dict[str, Path] = {}
+        self._observations: dict[str, tuple[str | None, dict]] = {}
         self._lock = threading.Lock()
 
     def close(self):
         with self._lock:
             self._paths.clear()
+            self._observations.clear()
             if self._directory is not None:
                 self._directory.cleanup()
 
     def load(self, ref: str) -> np.ndarray:
+        if not isinstance(ref, str):
+            raise TypeError(
+                "load_array expects a ref string from a prior MCP result. Use arrays directly."
+            )
         with self._lock:
-            if not isinstance(ref, str) or ref not in self._paths:
+            if ref not in self._paths:
                 raise ValueError("unknown or expired array reference")
             path = self._paths[ref]
         return np.load(path, allow_pickle=False, mmap_mode="r")
+
+    def load_observation(self, ref: str) -> Observation:
+        """Reopen one exported SDK observation by its RGB ref, without recapturing."""
+        with self._lock:
+            if not isinstance(ref, str) or ref not in self._observations:
+                raise ValueError(
+                    "load_observation needs the rgb.ref of a complete Observation "
+                    "returned earlier in this session"
+                )
+            depth_ref, metadata = self._observations[ref]
+        depth = self.load(depth_ref) if depth_ref is not None else None
+        return Observation(rgb=self.load(ref), depth=depth, **metadata)
 
     def read(self, ref: str, offset: int = 0, length: int = CHUNK_BYTES) -> dict:
         array = self.load(ref)
@@ -83,7 +102,18 @@ class ArrayStore:
             if isinstance(item, np.generic):
                 return encode(item.item())
             if is_dataclass(item):
-                return {field.name: encode(getattr(item, field.name)) for field in fields(item)}
+                record = {f.name: encode(getattr(item, f.name)) for f in fields(item)}
+                if isinstance(item, Observation):
+                    # Keep native pose/intrinsics, but no image buffers or extra MCP fields.
+                    metadata = {
+                        f.name: getattr(item, f.name)
+                        for f in fields(item)
+                        if f.name not in ("rgb", "depth")
+                    }
+                    depth_ref = record["depth"]["ref"] if item.depth is not None else None
+                    with self._lock:
+                        self._observations[record["rgb"]["ref"]] = depth_ref, metadata
+                return record
             if isinstance(item, dict):
                 return {k: encode(v) for k, v in item.items()}
             if isinstance(item, (list, tuple)):

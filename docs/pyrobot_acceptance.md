@@ -186,10 +186,10 @@ PY
 
 ```bash
 scripts/start_pyrobot_agent.sh exec --approve-program \
-  '真机只读，先检查运动已禁用。禁止运动、扫描、Home、夹爪控制、stop 和重试。只使用 get_capability_graph 和 cap_run_program。第一段策略仅用 head 拍一次，返回完整 SDK Result。观察本次 MCP 预览，描述可辨认物体和遮挡，自主选择一个清晰静物的可见表面内部像素。第二段策略仅用同帧 load_array 深度引用和配套标定，检查原图像素列 u、行 v 及 7×7 邻域有限正深度。若可靠，用中位光轴深度和归一化 XYZW 姿态计算 base_link 坐标，返回目标描述、u、v、有效数、深度范围、中位数和 XYZ 米。看不到图像、标定缺失或证据不足时报告原因并停止，不猜坐标。'
+  '真机只读，先检查运动已禁用。禁止运动、扫描、Home、夹爪控制、stop 和重试。只使用 get_capability_graph 和 cap_run_program。第一段策略仅用 head 拍一次，返回完整 SDK Result。观察本次 MCP 预览，描述可辨认物体和遮挡，自主选择一个清晰静物的可见表面内部像素。第二段策略用第一段返回的 RGB 引用调用 load_observation，直接读取同帧内参和位姿，不抄写标定数值。用原图核对像素列 u、行 v，检查 7×7 邻域有限正深度。若可靠，用中位光轴深度和归一化 XYZW 姿态计算 base_link 坐标，返回目标描述、u、v、有效数、深度范围、中位数和 XYZ 米。看不到图像、标定缺失或证据不足时报告原因并停止，不猜坐标。'
 ```
 
-核对两段策略和现场图。首次采图应有一条 `pyrobot.capture`，随后 `calls=[]`。检查所选像素落在目标内部，预览若缩放须映射回原图。按 `depth[v,u]` 周围的原始数据复核统计与同帧外参。复算一致只验证数学换算，实际定位精度需另用已知基座坐标的参照物测量。
+核对两段策略和现场图。首次采图应有一条 `pyrobot.capture`，随后 `calls=[]`。核对第二段使用的引用与第一段的 `result.data.rgb.ref` 一致。检查所选像素落在目标内部，预览若缩放须映射回原图。按 `depth[v,u]` 周围的原始数据复核统计与同帧外参。复算一致只验证数学换算，实际定位精度需另用已知基座坐标的参照物测量。
 
 升级后需重新核对现场后端版本与能力。S2 状态中的 `opening_ratio=None` 不影响米制 `gripper_width`。若反馈缺失或 `/mc/sdk/robot_state` 超时，保留错误和时间戳，暂停运动验收。只读采图使用 `capture`，不得用会移动手臂的 `observe_area` 替代。
 

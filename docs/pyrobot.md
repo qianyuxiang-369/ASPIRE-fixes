@@ -190,10 +190,27 @@ GPT-6 Luna 通过 `functions.exec` 调用 MCP 时，启动器会提示 Agent 在
 
 放入 `result` 的数组会以原始字节保存至服务私有临时目录，MCP 返回 `ref`、`shape`、`dtype`、`order` 和 `nbytes`。后续策略使用 `load_array(ref)` 读回只读数组；直接 MCP 工具 `cap_read_array(ref, offset=0, length=65536)` 返回 C 序原始字节的 Base64，按 `next_offset` 读至 `null`，无损保留字节序、NaN 位模式和空数组。标量非有限浮点以 `{"nonfinite": "nan"}` 等标记序列化。正常关闭服务时清理临时目录并使引用失效。
 
+策略里可用 `str(a.dtype)` 查看类型。当前策略拿到的数组 `a` 可直接计算，`load_array` 只接受此前 MCP 结果里的引用字符串。传入数组会提示类型错误，传入未知或过期的字符串才提示引用失效。
+
+### 在下一段策略读取完整相机观测
+
+第一次把 `capture` 或 `observe_area` 返回的完整 `Observation` 放进 `result`，也可以返回包含它的 SDK `Result`、字典或列表。完整观测的 **RGB 数组引用** 同时标识这一帧，不增加 SDK 字段。只返回部分数组时请使用 `load_array`。
+
+例如，第一段执行 `result = pyrobot.capture(camera)` 并保存回复后，检查 `success` 和 `data`，在工具层从这次回复的 `result.data.rgb.ref` 提取字符串。下一段策略用它调用 `load_observation(ref)`，直接得到 SDK `Observation`。以下示例展示工具层如何拼接策略，省去手抄标定参数。
+
+```javascript
+const ref = load("frame").result.data.rgb.ref;
+const code = `obs = load_observation(${JSON.stringify(ref)})
+result = [obs.camera, obs.timestamp, obs.intrinsics, obs.camera_pose, obs.depth is not None]`;
+```
+
+同一服务会话内可以反复读取原帧，RGB 和深度为只读数组。缺失的深度、内参或位姿仍为 `None`。读取不会重拍、生成新预览或调用机器人。运动后如需了解当前场景，请重新采集。旧引用在服务退出后失效，即使日志目录仍保留。
+
 ### 运动权限与场景有效性
 
 默认只读。**注意：`--allow-motion` 会开放后端 `supported_apis` 授权的全部原生 SDK 运动与扫描接口**（`move_to_pose`、`move_by_pose`、`set_gripper`、`observe_area`、`start_global_scan`）。经核验的 G1 MuJoCo 会话还可用 `set_skillhand`。启用前提是后端同时开放 `stop`。服务端不附加额外位移/时长限制、不改写开度、不拆分双臂、不自动重发。仅在现场确认机型、工作空间、监督和独立硬件急停后启用。
 
+- ASPIRE 在每段策略内检查此前的 SDK 调用。任一调用返回 `success=False` 后，仍可按会话权限读取反馈、调用 `stop()` 并返回错误。若同段继续请求运动，执行器在下发前中断该段，保留 `calls` 和 `backend_error`。这能防止前伸失败后无条件后退。先核对错误和实测状态，只有会话有效、运动未锁定且恢复条件满足时，才另起策略执行恢复。字段为 `None` 本身不会触发中断。
 - S2 多视角扫描会产生真实运动，从扫描到读点云需保持底盘静止。检查本次扫描成功后再读点云。扫描失败或中断可能未回位且保留上一轮场景；物体或手臂移动不会更新场景，空点云也不能证明空间无障碍。
 - 无论是独立 `cap_sdk__stop` 还是另一段策略中的 `pyrobot.stop()`，都可以中断在途运动并阻止其他正在运行策略继续发后续动作；已被取消的旧策略若在清理分支里再次调用 `pyrobot.stop()`，仍会向后端发送停止请求，但不会重新获得后续运动权限。停止成功后会话仍可继续使用。确认会话失效、停止失败/抛出异常、任意 SDK 调用（含只读接口）返回 `INTERVENTION_REQUIRED`、运动返回 `MOTION_STATE_UNKNOWN` 或运动抛出异常时会锁定后续运动（`motion_locked=true`），需现场核实并重启服务。
 - 与原版 `pyrobot-sdk` 协议边界一致：`stop()` 取消的是后端当前 Operation，无法原子性拦截后端尚未登记的在途 HTTP 运动请求；`motion_locked` 仅表示 ASPIRE 本地禁止提交后续运动，不能证明物理机器人已经静止。软件停止无法替代硬件急停。
@@ -311,3 +328,5 @@ ASPIRE_PYROBOT_PROVIDER=codex ASPIRE_PYROBOT_PORT=18223 \
 ```
 
 退出时先结束 Agent，再依次关闭 ASPIRE、仿真后端和求解器。官方脚本用关节插值和正向运动学更新姿态，场景有静态参考物、头部和双腕相机。可检验位姿、开度和 RGB-D 反馈。求解器未启用碰撞检查，接触力、持物和装配成功率需另行验证。
+
+S6 灵巧手默认张开时，仿真反馈值直接写回可能因浮点尾差被拒绝。详见 [G1 手部反馈回写复现说明](pyrobot_g1_hand_roundtrip.md)。

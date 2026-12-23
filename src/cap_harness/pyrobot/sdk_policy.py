@@ -11,6 +11,8 @@ import numpy as np
 from .native import CONSTRUCTORS, METHODS, MOTIONS, SDK_FIELDS, binding
 
 MAX_CODE = 16384
+MAX_ITERATIONS = 4096
+LOADERS = ("load_array", "load_observation")
 NUMPY = {
     name: getattr(np, name)
     for name in (
@@ -167,7 +169,7 @@ def _validate(code, methods, reserved, *, allow_motion: bool = True):
     preflight_methods = (
         {m for m in METHODS if allow_motion or m not in MOTIONS} if refreshes_caps else methods
     )
-    functions = {**BUILTINS, **CONSTRUCTORS, "range": range, "load_array": None}
+    functions = {*BUILTINS, *CONSTRUCTORS, "range", *LOADERS}
     calls = {id(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
     # Reject unbound names before side effects. Branch-dependent assignments remain runtime checks.
     assigned = {
@@ -185,6 +187,10 @@ def _validate(code, methods, reserved, *, allow_motion: bool = True):
                     f"line {node.lineno}: undefined name {node.id!r}"
                     + (f", use Python {hint}" if hint else "")
                 )
+            # NumPy dtype formatting needs a normal Python frame for its internal
+            # imports. Keep the actual str type for dtype=str and policy imports disabled.
+            if node.id == "str" and id(node) in calls:
+                node.id = "_format_str"
         if isinstance(node, ast.Constant) and isinstance(node.value, float):
             if not math.isfinite(node.value):
                 raise ValueError("nonfinite literal")
@@ -223,8 +229,8 @@ def _validate(code, methods, reserved, *, allow_motion: bool = True):
             continue
         fn = node.func
         if isinstance(fn, ast.Name) and fn.id in functions:
-            if fn.id in CONSTRUCTORS:
-                _bind(inspect.signature(CONSTRUCTORS[fn.id]), node)
+            if fn.id in CONSTRUCTORS or fn.id in LOADERS:
+                _bind(inspect.signature(reserved[fn.id]), node)
         elif isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name):
             if fn.value.id == "pyrobot" and fn.attr in preflight_methods:
                 _bind(binding(fn.attr)[0], node)
@@ -248,7 +254,7 @@ def _validate(code, methods, reserved, *, allow_motion: bool = True):
 
 def execute(code, invocation, arrays):
     """Only expose bound allowlisted functions, never the Robot or SDK module."""
-    remaining = 4096
+    remaining = MAX_ITERATIONS
 
     def bounded_range(*args):
         nonlocal remaining
@@ -261,9 +267,11 @@ def execute(code, invocation, arrays):
     methods = invocation.session.available()
     scope = {
         "__builtins__": {},
+        "_format_str": lambda *args, **kwargs: str(*args, **kwargs),
         **BUILTINS,
         **CONSTRUCTORS,
         "load_array": arrays.load,
+        "load_observation": arrays.load_observation,
         "range": bounded_range,
         "np": SimpleNamespace(
             **NUMPY,

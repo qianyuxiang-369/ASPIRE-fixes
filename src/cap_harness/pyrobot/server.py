@@ -67,10 +67,13 @@ class PyRobotBridge(CapMcpBridge):
             Tool(
                 name="cap_run_program",
                 description=(
-                    "Run a local Python policy using native pyrobot.* calls, SDK Result(success, "
-                    "data, error), typed SDK dataclasses, raw NumPy arrays, np, if/else and "
-                    "bounded for loops. End with result = ... at top level or in every final "
-                    "if/else branch. Example: s = pyrobot.get_state('dual')\nresult = s"
+                    "Read the MCP tool get_capability_graph for sdk_policy syntax and signatures. "
+                    "Run Python with pyrobot.* SDK calls, raw arrays, listed np functions, "
+                    "if/else and for i in range(...). No array methods or comprehensions. "
+                    "Reuse a previous Observation via load_observation(rgb_ref). "
+                    "Check Result.success and feedback before dependent actions. An SDK failure "
+                    "blocks further motion in this policy. End with result = ... at top level "
+                    "or in every final if/else branch."
                 ),
                 inputSchema=_object_schema(
                     {
@@ -201,7 +204,7 @@ class PyRobotBridge(CapMcpBridge):
                     "Assign to variables only. Build new lists/dicts with literals. "
                     "No item/field writes, .append(), .tolist(), array methods, imports or "
                     "comprehensions. Use only listed functions, np.*, np.linalg.* and pyrobot.*. "
-                    "Use if/else and for i in range(...). "
+                    f"Use if/else and for i in range(...) ({sdk_policy.MAX_ITERATIONS} total iterations). "
                     "Use Python True/False/None. Preflight checks syntax, unbound names and "
                     "SDK, constructor and np.linalg signatures. "
                     "Runtime errors can follow successful actions. Check calls before recovery.",
@@ -216,15 +219,19 @@ class PyRobotBridge(CapMcpBridge):
                         + list(sdk_policy.NUMPY_CONSTANTS)
                         + [f"linalg.{k}" for k in sdk_policy.NUMPY_LINALG]
                     ),
-                    "builtins": sorted(sdk_policy.BUILTINS) + ["range", "load_array"],
-                    "arrays": "For reuse, return observations in result before further processing. "
-                    "Within a policy use shot.data.depth, cloud.data.xyz and "
-                    "cloud.data.rgb as NumPy arrays directly. They have NO .ref. Only the MCP "
-                    "reply exports arrays as ref, shape, dtype, nbytes. Use load_array(ref) "
-                    "with a ref string from a PREVIOUS policy. JPEGs are previews only.",
+                    "builtins": sorted(sdk_policy.BUILTINS) + ["range", *sdk_policy.LOADERS],
+                    "arrays": "Return the complete Observation or its Result for reuse. "
+                    "In a later policy pass that observation's MCP rgb.ref string to "
+                    "obs = load_observation(ref). This returns the original Observation "
+                    "directly, without a new capture. Use obs.intrinsics and obs.camera_pose "
+                    "with obs.rgb and obs.depth. Never transcribe calibration numbers. "
+                    "For individual arrays use load_array(ref). Only MCP replies have refs. "
+                    "Use NumPy arrays directly in policies. JPEGs are previews only.",
                     "motion": "SDK uses native units and constraints (base_link, metres, radians, "
                     "seconds, XYZW quaternions). S6 opening_ratio is unitless. "
-                    "observe_area moves the arm. Check measured feedback before proceeding.",
+                    "observe_area moves the arm. Check measured feedback before proceeding. "
+                    "After SDK failure only reads and stop remain available in this policy. "
+                    "Return the error and reassess before any new motion.",
                 },
             }
             frames: dict[str, Any] = {}

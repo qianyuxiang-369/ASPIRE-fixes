@@ -521,6 +521,33 @@ def test_transient_error_does_not_invalidate_session(native, monkeypatch, code):
     assert live["ok"] and live["session_status"]["state"] == "last_success"
 
 
+@pytest.mark.parametrize("failure", ["get_state", "move_by_pose"])
+def test_failure_interrupts_only_this_policys_motion(station, native, monkeypatch, failure):
+    error = sdk.RobotError("INVALID_ARGUMENT", "rejected")
+    monkeypatch.setattr(native.session.robot, failure, lambda *_: sdk.Result(False, error=error))
+    first = (
+        "get_state('dual')"
+        if failure == "get_state"
+        else "move_by_pose(DeltaPose6D(dx=0.01), 1, 'left')"
+    )
+    reply = policy(
+        native,
+        f"""r = pyrobot.{first}
+feedback = pyrobot.get_state('right')
+stop = pyrobot.stop()
+result = pyrobot.set_gripper('open', 'left')""",
+    )
+    assert not reply["ok"] and "interrupted before set_gripper" in reply["error"]
+    assert reply["backend_error"]["code"] == "INVALID_ARGUMENT"
+    assert [c["tool"] for c in reply["calls"]] == [
+        f"pyrobot.{failure}",
+        "pyrobot.get_state",
+        "pyrobot.stop",
+    ]
+    assert station.stopped.is_set() and not station.commands and not reply["motion_locked"]
+    assert policy(native, "result = pyrobot.set_gripper('open', 'left')")["ok"]
+
+
 def test_capability_snapshot_is_independent_of_policy(station, native):
     value = policy(
         native,
@@ -572,6 +599,19 @@ result = [np.nanmedian(masked), np.nanmean(masked), masked[3]]""",
     assert reply["result"] == [1.0, 1.25, {"nonfinite": "nan"}]
 
 
+def test_policy_dtype_formatting_and_array_reference_errors(native):
+    v = policy(
+        native,
+        """shot = pyrobot.capture('head')
+result = [str(shot.data.rgb.dtype), str(shot.data.depth.dtype), str(42), np.array([1], dtype=str).dtype]""",
+    )
+    assert v["ok"] and v["result"] == ["uint8", "float32", "42", np.dtype("U1").str]
+    assert not policy(native, "result = __import__('os')")["ok"]
+    bad = policy(native, "result = load_array(np.ones(2))")
+    assert "ref string" in bad["error"] and "expired" not in bad["error"]
+    assert "expired" in policy(native, "result = load_array('stale')")["error"]
+
+
 def test_allowed_numpy_dtypes_as_values_and_constructors(native):
     names = ("float32", "float64", "int32", "int64", "uint8", "uint16", "bool_")
     graph = native.call("get_capability_graph").structuredContent["sdk_policy"]
@@ -582,6 +622,49 @@ def test_allowed_numpy_dtypes_as_values_and_constructors(native):
         assert v["result"] == [np.dtype(getattr(np, name)).str, 1]
     for bad in ("np.object_", "np.dtype('O')", "np.float64.__name__"):
         assert not policy(native, f"result = {bad}")["ok"]
+
+
+def test_reuse_observation_by_rgb_ref(station, native):
+    station.pose.update(qx=0.8, qw=-0.6)
+    first = native.call("cap_sdk__capture", {"camera": "head"}).structuredContent["result"]["data"]
+    ref = first["rgb"]["ref"]
+    assert set(first) == {f.name for f in fields(sdk.Observation)}
+    # A later observation from the same camera must not replace the first.
+    station.depth = station.pose = station.intrinsics = None
+    later = policy(native, "result = [pyrobot.capture('head').data]")["result"][0]
+    code = f"""a = load_observation('{ref}')
+b = load_observation('{later["rgb"]["ref"]}')
+result = [a.camera, a.timestamp, a.camera_pose, a.intrinsics, a.rgb[1,1,2],
+          np.isnan(a.depth[1,1]), b.depth, b.intrinsics, b.camera_pose]"""
+    reply = policy(native, code)
+    assert reply["ok"] and not reply["calls"]
+    assert reply["result"] == [
+        "head",
+        first["timestamp"],
+        first["camera_pose"],
+        first["intrinsics"],
+        11,
+        True,
+        None,
+        None,
+        None,
+    ]
+    obs = native.arrays.load_observation(ref)
+    assert isinstance(obs, sdk.Observation) and obs.camera_pose.qw == -0.6
+    assert not obs.rgb.flags.writeable and not obs.depth.flags.writeable
+    assert station.paths.count(("POST", "/robot/capture")) == 2
+
+
+def test_observation_reference_scope_and_preflight(station, native):
+    shot = policy(native, "result = pyrobot.capture('head')")["result"]["data"]
+    rgb_only = policy(native, "result = pyrobot.capture('head').data.rgb")["result"]
+    for ref in (rgb_only["ref"], shot["depth"]["ref"], "../file", None):
+        bad = policy(native, f"result = load_observation({ref!r})")
+        assert not bad["ok"] and "rgb.ref" in bad["error"]
+    bad = policy(native, "g = pyrobot.set_gripper('open', 'left')\nresult = load_observation()")
+    assert not bad["ok"] and not bad["calls"] and not station.commands
+    native.arrays.close()
+    assert not policy(native, f"result = load_observation('{shot['rgb']['ref']}')")["ok"]
 
 
 def test_native_rgbd_multiframe_bytes_and_reuse(station, native):
@@ -778,6 +861,7 @@ else:
 
 def test_agent_policy_diagnostics(station, native):
     graph = native.call("get_capability_graph", {}).structuredContent["sdk_policy"]
+    assert "load_observation" in graph["builtins"]
     assert ".append()" in graph["syntax"]
     assert "Runtime errors" in graph["syntax"]
     assert "pyrobot_sdk.types." not in json.dumps(graph)
@@ -1339,6 +1423,8 @@ def test_run_recorder_persists_artifacts(station, tmp_path):
         )
         assert (fresh.recorder.root / "policies" / "0001.py").read_text().strip() == "result = 2"
         assert fresh.call("cap_read_array", dict(ref=ref)).isError
+        rgb_ref = res["structuredContent"]["result"]["data"]["rgb"]["ref"]
+        assert not policy(fresh, f"result = load_observation('{rgb_ref}')")["ok"]
     finally:
         fresh.arrays.close()
 

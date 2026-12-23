@@ -40,10 +40,10 @@ for (const b of r.content.slice(1)) {
   if (b.type === "text") text(b.text);
 }
 先观察预览再选点。预览缩放时按原图尺寸换算像素，任务允许时用同帧原始 RGB 核对。若指定仅用深度则不要加载 RGB。不要用 cap_read_array 获取预览或重拍。
-跨策略引用必须从 load("frame") 的实际返回结构提取，不要手抄 ref。例如第一段直接返回 capture 的 Result 时，检查成功且深度存在后，用以下方式拼接下一段 Python 源码：
-const ref = load("frame").result.data.depth.ref;
-const prefix = "depth = load_array(" + JSON.stringify(ref) + ")\n";
-只拼接需要的数值和引用，整段 JSON 的 true/false/null 不是 Python 字面量。
+跨策略从实际返回结构提取引用，不手抄引用或标定数值。例如第一段直接返回 capture 的 SDK Result 时，确认成功后拼接下一段 Python 源码：
+const ref = load("frame").result.data.rgb.ref;
+const prefix = "obs = load_observation(" + JSON.stringify(ref) + ")\n";
+在 Python 中直接用 obs.depth、obs.intrinsics 和 obs.camera_pose。若明确要求只加载单个数组，则用 load_array 和对应数组的 ref，所需数值由 JS 从同帧结果提取。
 GUIDE
 )
 elif [[ "$ASPIRE_PYROBOT_PROVIDER" == pyromind ]]; then
@@ -95,7 +95,11 @@ exec codex "${mode[@]}" "${provider[@]}" -C "$root" \
     -c 'mcp_servers.cap.enabled=true' \
     -c 'mcp_servers.cap.required=true' \
     -c 'mcp_servers.cap.tool_timeout_sec=240' \
-    "这是 PyRobot SDK MCP 会话。启动仅观察，不做额外运动。遵循 AGENTS.md，先通过原生 MCP 工具 get_capability_graph 发现本次会话开放的 SDK 接口、数据结构和策略语法。g1_mujoco 和运动权限属于能力图 capabilities，不能从 SDK get_capabilities() 结果读取。能力图是缓存快照，session_status 只反映最近的 SDK 业务调用，invalid 时停止任务并报告。优先根据 sdk_policy.methods、record_types 和 constructors 编写 Python 策略，提交给 cap_run_program(code=...)。遵守 sdk_policy.syntax，禁止 .append()、下标写入和数组方法。复杂任务分段执行，用变量收集读数，末尾顶格写一次 result = ...。result 严格遵循任务指定的类型和结构。以 pyrobot 调用 SDK，逐次检查 Result.success，失败保留 error 并停止依赖该结果的操作。成功后也要按 record_types 检查可空字段，缺少深度时有效率为 None，缺少深度、内参或相机位姿时不要推算基座坐标。本段策略直接对原始 RGB-D、点云数组计算，没有 .ref 属性；跨策略复用时先在 result 返回完整观测，再用 load_array(ref) 计算。预览图只供参考，preview_error 仅表示对应 JPEG 生成失败。预检不能排除运行时错误。外层 ok=false 时先核对 calls、result 和 motion_locked，已成功的动作不要重发。所有单位与坐标系与原版 SDK 一致：base_link、米、弧度、秒、XYZW 四元数、S2 夹爪用米，S6 用 opening_ratio（0 闭合至 1 张开）。capture 读取当前视角，observe_area 会移动手臂，调整视角时用同一相机实拍的 camera_pose，不能用末端 ee_pose 代替。扫描可能移动头部和腰部，确认成功后才能读取本次场景。运动无额外客户端限幅或到位验证，后续动作前先核实反馈。判断某侧是否保持不变时，在策略中计算并返回该侧动作前后的差值，不能用左右两侧的差异代替。空闲停止验收用策略内 pyrobot.stop()；中断在途程序或明确要求独立停止时用 cap_sdk__stop。不要在 shell 里运行机器人代码。详见 docs/pyrobot.md。只执行用户明确请求的操作。运动状态未知时禁止重发。
+    "这是 PyRobot SDK MCP 会话。遵循 AGENTS.md，启动只观察。只执行授权任务，不在 shell 里控制机器人。先调用 MCP 工具 get_capability_graph。其 capabilities 给出 g1_mujoco 与运动权限，设备的 get_capabilities() 不含这些字段。能力图为缓存，session_status 只反映最近业务调用，invalid 时停止并报告。
+按 sdk_policy 的方法签名、构造器、字段类型和语法写分段 Python，交给 cap_run_program(code=...)。只用列出的函数，禁止数组方法、.append()、下标写入和推导式。最后顶格写一次 result = ...，严格遵守任务指定的分段、结果字段及类型。策略内直接用原始数组，跨策略先返回完整观测，再用 load_observation(ref) 传入该帧 RGB 的引用字符串，直接获得同一帧的 Observation。禁止抄写内外参。
+在代码中逐次检查 Result.success。可空字段缺失时原样保留 None，继续独立观测。用实测反馈确认前提后才发依赖动作。失败保留 error，本段不能再发运动。先检查 calls、result、motion_locked 和实际状态，再决定能否另起策略恢复。禁止盲目回退、重发已成功或状态未知的运动。空闲停止用 pyrobot.stop()，独立中断用 cap_sdk__stop。
+观测范围不足时考虑其他可用视角。capture 不移动，observe_area 只用于支持主动观测的相机，会移动手臂，使用该相机的 camera_pose。扫描可能移动头腰，成功后才读本次场景。预览只供参考，preview_error 仅代表预览生成失败。缺深度时有效率为 None，缺深度、内参或相机位姿时不推算基座坐标。定位须核实目标整体与所选点的关系，区分表面和中心。
+单位为 base_link、米、弧度、秒、XYZW。S2 夹爪用米，S6 整体开度用 opening_ratio（0 闭至 1 开），独立指关节角不能直接当开度。运动无额外限幅或到位验证。判断某侧不变时计算并返回该侧前后差值。报告未达标项和关键失败，区分命令成功与目标达成。
 
 $tool_guide
 任务
