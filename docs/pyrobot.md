@@ -1,20 +1,50 @@
-# 通过 PyRobot SDK 接入真机
+# 通过 PyRobot SDK 接入真机和 G1 仿真
 
-PyRobot 服务持有一个独占的 `pyrobot_sdk.Robot` 会话，在本机无损提供 MCP 工具。策略通过 `cap_run_program(code=...)` 或直接工具 `cap_sdk__<方法名>` 调用 `pyrobot-sdk 0.1.0rc1` 的全部 10 个业务接口，不改写坐标系、单位、四元数顺序或夹爪开度，不附加客户端限幅或隐式复检。实际可调用集合以当前后端 `supported_apis` 和启动参数 `--allow-motion` 为准。
+PyRobot 服务持有一个独占的 `pyrobot_sdk.Robot` 会话，在本机无损提供 MCP 工具。策略通过 `cap_run_program(code=...)` 或直接工具 `cap_sdk__<方法名>` 调用 `pyrobot-sdk 0.1.0` 的 11 个标准接口及 2 个 G1 MuJoCo 扩展，不改写坐标系、单位、四元数顺序或夹爪开度，不附加客户端限幅或隐式复检。标准接口受本次会话的 `supported_apis` 和运动权限约束。仿真扩展见下文。
 
 ## 首次安装
 
-仓库不分发第三方 SDK 和后端。新机器需先安装 `uv`，并向后端提供方获取 `pyrobot_sdk-0.1.0rc1-py3-none-any.whl`。在仓库根目录运行以下命令，将示例路径换成本地 wheel 的实际路径。
+仓库不分发第三方 SDK 和后端。新机器需先安装 `uv`，并向后端提供方获取 `pyrobot_sdk-0.1.0-py3-none-any.whl`。在仓库根目录运行以下命令，将示例路径换成本地 wheel 的实际路径。
 
 ```bash
-scripts/install_pyrobot_sdk.sh /path/to/pyrobot_sdk-0.1.0rc1-py3-none-any.whl
+scripts/install_pyrobot_sdk.sh /path/to/pyrobot_sdk-0.1.0-py3-none-any.whl
 ```
 
-若 wheel 已放在 `third_party/机器人统一接口/图片和附件/pyrobot-sdk-0.1.0rc1-s2/`，可省略路径。脚本校验 wheel 的 SHA256，在 `.venv-pyrobot` 创建独立的 Python 3.10 环境，按 `uv.lock` 安装 ASPIRE、agent 和 dev 依赖，然后安装本地 SDK。安装过程不会连接机器人。
+若 wheel 已放在 `third_party/机器人统一接口/sdk/current/`，可省略路径。脚本校验 wheel 的 SHA256，在 `.venv-pyrobot` 创建独立的 Python 3.10 环境，按 `uv.lock` 安装 ASPIRE、agent 和 dev 依赖，然后安装本地 SDK。安装过程不会连接机器人。
+
+当前锁定 G1 深度修订包。两个构建都显示 `0.1.0`，安装脚本会校验 SHA-256 并重装同名包。新版 SDK 增加操作轮询时限 `operation_timeout_s`，ASPIRE 沿用厂商默认 1800 秒。`--timeout-s` 仍控制单次 HTTP 请求。
+
+### 复现本版离线验收
+
+下表以 `third_party/机器人统一接口/` 为根目录。将 `sdk/current` 指向包含 wheel 和 `docs/` 的同一份完整发行包。B1 和 B2 需要后端仓库，B3 还需要求解器和随包补丁。以下版本只描述本地验收环境，现场部署需单独核实。
+
+| 本地依赖 | 验收版本 |
+| --- | --- |
+| `sdk/current/pyrobot_sdk-0.1.0-py3-none-any.whl` | SHA-256 `ebe98355bff071f28f6209fb71a5c23833cd1b4095965cfd4b34aef8a21d400d` |
+| `sdk/current/docs/g1-mujoco-depth.patch` | SHA-256 `c0a15ef27ee0c001557a7eeb5c4276e39b7a3ccf4fa6065967e5e2702006d8a5` |
+| `repos/pyrobotool_backend` | Git `8143eab5425ce36a2b389aabaa2b50624641e820` |
+| `repos/rosbridge` | Git `301c88093b196697aef2152d8f1c8cd3ac494385` |
+
+## 从 S2 试用版升级
+
+1. 在没有运行中会话时执行上面的安装命令。安装脚本锁定发行 wheel 的 SHA-256。用 `.venv-pyrobot/bin/python -I -c 'from importlib.metadata import version; print(version("pyrobot-sdk"))'` 核对版本。服务启动后，`/health`、能力图和 `session.json` 的能力快照也记录客户端版本 `sdk_version` 和 `g1_mujoco`。
+2. 本发行包包含客户端、资料和 G1 仿真补丁。SDK 版本不表示现场后端版本。请维护方提供部署的提交或镜像摘要、对应设备配置及验收记录。保留原部署信息以便独立回退。通过 `get_capabilities()` 核实标准权限，未开放的新方法保持隐藏。旧版状态缺少的 `opening_ratio` 由 SDK 读作 `None`。
+3. 先按[验收指南](pyrobot_acceptance.md)只读连接，分别核对双臂反馈、相机帧和标定。检查夹爪类型及单位。主动观测会移动手臂，须单独安排运动验收。原先使用双侧 `"open"`、`"close"` 的策略应复查，新版 SDK 会将字符串扩展到两侧。
+
+### G1 MuJoCo 扩展
+
+仿真后端和求解器须另行部署。厂商指南指向 `pyrobotool_backend` 的 `feat/unified-interface` 分支及 `rosbridge` 求解器。下面的命令连接已运行的仿真，默认只读。
+
+```bash
+.venv-pyrobot/bin/python -m cap_harness.pyrobot.server \
+  --backend-url http://127.0.0.1:18094 --g1-mujoco
+```
+
+`g1_mujoco` 和 `motion_enabled` 在能力图的 `capabilities` 中读取。SDK 返回的 `RobotCapabilities` 只含设备自身的字段。两个手势扩展独立于标准权限表。CLI 仅在指定 `--g1-mujoco` 时，按发行包示例在建连前读取 `GET /api/v1/bootstrap?workbench=1`，要求 `simulation_engine=mujoco` 且 `selected_robot_id=agibot_g1`。核验失败即退出。SDK 会话也须返回该机型。真机与仿真可能同名，不能只看机型或端口。只读会话可用 `get_skillhand`，写入还需 `--allow-motion` 和 `stop`。常规 S2 与 G1 启动无需此参数，也不会额外读取 bootstrap。嵌入调用方仅在完成同样核验后才可传入 `g1_mujoco=True`。
 
 ## 开发环境
 
-PyRobot 开发、服务启动、测试和依赖安装均使用 `.venv-pyrobot`。ASPIRE 源码以可编辑方式安装。
+ASPIRE 的 PyRobot 适配层、MCP 服务和测试使用 `.venv-pyrobot`，ASPIRE 源码以可编辑方式安装。下文的官方 Backend 离线测试和 FakeRobot 子进程独立使用 `.venv-pyrobot-backend`。
 
 ```bash
 source .venv-pyrobot/bin/activate
@@ -59,9 +89,9 @@ export OPENAI_API_KEY
 scripts/start_pyrobot_agent.sh exec --approve-program '读取可用手臂的状态，拍摄头部相机图像，报告实测末端位姿和深度有效比例'
 ```
 
-`exec` 无法在运行中弹出审批。`--approve-program` 仅对本次会话预先授权 `get_capability_graph` 和 `cap_run_program`，并启用只读文件沙箱。**文件只读不限制 MCP 运动**，只读验收必须连接默认只读启动的服务。
+`exec` 无法在运行中弹出审批。`--approve-program` 仅对本次会话预先授权 `get_capability_graph` 和 `cap_run_program`，并启用只读文件沙箱。空闲停止可用策略内的 `pyrobot.stop()`。确需独立中断工具时，可显式使用 `exec --approve-program --approve-stop` 额外授权本次会话的 `cap_sdk__stop`。**文件只读不限制 MCP 运动**，只读验收必须连接默认只读启动的服务。
 
-先用 `get_capability_graph` 检查 `capabilities.motion_enabled`、`sdk_policy.methods`、`record_fields`、`record_types`、`constructors`、`numpy` 和 `builtins`。`get_capability_graph` 返回最近一次能力快照，策略里调用 `pyrobot.get_capabilities()` 会实时请求后端并刷新授权。
+先用 `get_capability_graph` 检查 `capabilities.motion_enabled`、`sdk_policy.methods`、`record_fields`、`record_types`、`constructors`、`numpy` 和 `builtins`。`get_capability_graph` 返回最近一次能力快照，策略里调用 `pyrobot.get_capabilities()` 会实时请求后端并刷新授权。服务单独保留一份快照，策略原地修改返回的列表不会改变缓存或权限。
 
 `sdk_policy.record_fields` 保留原字段名列表，`sdk_policy.record_types` 按安装版本列出各字段的类型，包括继承字段与可空类型。每次调用先检查 `Result.success`，失败时保留原始错误，跳过依赖失败结果的操作。即使成功，也要检查可空字段。缺少深度图时有效率为 `None`，存在非空图但没有有效像素时才是 0。缺少深度、内参或相机位姿时不能仅凭该帧推算基座坐标。策略可用 `np.float32`、`np.float64`、`np.int32`、`np.int64`、`np.uint8`、`np.uint16`、`np.bool_` 指定 dtype 或转换数值。
 
@@ -73,7 +103,14 @@ scripts/start_pyrobot_agent.sh exec --approve-program '读取可用手臂的状�
 |---|---|
 | `last_success` | 初始化查询或最近一次 SDK 业务调用成功。可能已经过时，不保证实时在线。 |
 | `unknown` | 最近一次业务调用失败，`error_code` 给出原因，例如采图失败或网络超时。后续成功可更新状态。 |
-| `invalid` | 已收到 `ROBOT_NOT_READY` 且消息为 `No matching session` 或 `Session closed`。本地锁定运动，健康页 `ok=false`，启动器拒绝接入。 |
+| `invalid` | SDK 明确报告会话失效。本地锁定运动，健康页 `ok=false`，启动器拒绝接入。 |
+
+以下错误组合表示会话已失效。
+
+- `ROBOT_NOT_READY` 搭配 `Session closed`、`Session expired` 或 `No matching session`。
+- 停止或查询操作状态时，`MOTION_STATE_UNKNOWN` 搭配 `Session expired during operation` 或 `No matching session`。
+
+其他 `MOTION_STATE_UNKNOWN`（如 `Unknown operation`）仍会锁定运动，会话状态为 `unknown`。不得自动重发动作。
 
 确认失效后，适配层阻止后续业务请求，后端授权的显式 `stop` 仍可提交。本地能力快照和已保存的数组仍可读取。先核实现场与后台会话状态，再由操作员重启服务。不会自动重连、额外发送心跳或重放策略。仅 SDK 内部心跳失败时，正常服务不会收到通知。
 
@@ -85,7 +122,7 @@ scripts/start_pyrobot_agent.sh exec --approve-program '读取可用手臂的状�
   --backend-url "$PYROBOT_URL" --log-dir outputs/pyrobot-runs/diagnostic
 ```
 
-该脚本仅在本次进程中观察 SDK 0.1.0rc1 的 `Robot._exchange`，并运行原服务。逐行记录 UTC 回包时间、单调时钟起止值、秒级耗时、HTTP 方法、去除查询参数和操作 ID 的路径、成败及错误码。不会记录请求头、会话令牌、请求体或返回数据。可按 `path=/session/heartbeat` 检查心跳。追踪有性能开销，SDK 升级后需复核观测点，正常启动不加载此脚本。
+该脚本仅在本次进程中观察 SDK 0.1.0 的 `Robot._exchange`，并运行原服务。逐行记录 UTC 回包时间、单调时钟起止值、秒级耗时、HTTP 方法、去除查询参数和操作 ID 的路径、成败及错误码。不会记录请求头、会话令牌、请求体或返回数据。可按 `path=/session/heartbeat` 检查心跳。追踪有性能开销，SDK 升级后需复核观测点，正常启动不加载此脚本。
 
 ### 只读策略示例
 
@@ -106,52 +143,58 @@ result = {"capture": shot, "median_m": median_m}
 
 ## 原生 SDK 接口对照
 
-每个方法均同时提供直接 MCP 工具 `cap_sdk__<方法名>`（输入 Schema 按已安装 SDK 方法签名自动生成，JSON 对象对应 SDK dataclass，JSON 数组对应列表或元组）以及策略内的 `pyrobot.<方法名>(...)`。机械臂参数 `arm` 支持 `"left"`、`"right"` 和 `"dual"`；双臂一次收发、按 `[左, 右]` 顺序保留各自时间戳，不广播。
+每个方法均同时提供直接 MCP 工具 `cap_sdk__<方法名>`（输入 Schema 按已安装 SDK 方法签名自动生成，JSON 对象对应 SDK dataclass，JSON 数组对应列表或元组）以及策略内的 `pyrobot.<方法名>(...)`。机械臂参数 `arm` 支持 `"left"`、`"right"` 和 `"dual"`；双臂一次收发、按 `[左, 右]` 顺序保留各自时间戳，仅 `set_gripper` 的 `"open"` 和 `"close"` 字符串自动广播。
 
 | 策略中的 Python 调用 | SDK 数据和约定 |
 |---|---|
 | `pyrobot.get_capabilities()` | 实时的机型、授权、手臂、关节顺序、末端、相机和夹爪范围 |
-| `pyrobot.get_state(arm)` | `ArmState` 或双侧列表，保留关节、位姿（`base_link`、米、XYZW）、可空开度和时间戳 |
+| `pyrobot.get_state(arm)` | `ArmState` 或双侧列表，保留关节、位姿（`base_link`、米、XYZW）、可空 `gripper_width`（米）、`opening_ratio`（S6 比例）和时间戳 |
 | `pyrobot.get_raw_wrench(arm)` | `Wrench` 或双侧列表，保留 `force`、`torque`、`frame_id` 和可空时间戳 |
 | `pyrobot.capture(camera)` | 原始 RGB、可空对齐深度、内外参、相机名和时间戳 |
 | `pyrobot.move_to_pose(target_pose, duration_s, arm)` | `Pose6D(x,y,z,qx,qy,qz,qw)` 或双侧列表，基座系米、XYZW |
 | `pyrobot.move_by_pose(delta_pose, duration_s, arm)` | `DeltaPose6D(dx,dy,dz,drx,dry,drz)` 或双侧列表，默认分量均为 0，基座系米及旋转向量弧度 |
-| `pyrobot.set_gripper(action, arm, duration_s=1.0)` | `"open"`、`"close"`、米制开度或双侧列表 |
-| `pyrobot.start_global_scan(horizontal_range=None, vertical_range=None, horizontal_step=None, vertical_step=None)` | 头部与腰部运动。角度和步长为弧度，省略项由后端决定 |
+| `pyrobot.set_gripper(action, arm, duration_s=1.0)` | `"open"`、`"close"`、S2 米制开度、S6 字典 `{"opening_ratio": 0.5}` 或双侧列表。S6 的 0 表示闭合，1 表示张开 |
+| `pyrobot.observe_area(camera, duration_s, *, target_point=None, azimuth=None, elevation=None, distance=None, roll=None, camera_pose=None)` | 检查相机 `active_observation`。按光学位姿 `Pose6D` 或目标点 `Vec3` 加方位、仰角指定视角。手臂运动后返回 `Observation`，不自动回位 |
+| `pyrobot.get_skillhand()` | G1 MuJoCo 扩展，保留左右手六轴反馈字典 |
+| `pyrobot.set_skillhand(targets, duration_s=1.0)` | G1 MuJoCo 扩展，按 `left`、`right` 传入六轴弧度列表 |
+| `pyrobot.start_global_scan(horizontal_range=None, vertical_range=None, horizontal_step=None, vertical_step=None)` | 多视角扫描可能移动头部与腰部。角度和步长为弧度，省略项由后端决定 |
 | `pyrobot.get_scene_point_cloud(bbox=None)` | 全量或 `BBox3D(min_xyz,max_xyz)` 闭区间裁剪。两角可用三元组或 `Vec3`。返回 `base_link` 米制 XYZ 和可空 RGB |
 | `pyrobot.stop()` | 同一个 `Robot` 的停止请求。只要后端开放 `stop` 即可调用；无论通过独立 `cap_sdk__stop` 还是策略内 `pyrobot.stop()` 调用，都会中断其他正在运行策略的后续运动 |
 
-- 所有 SDK 调用都返回原版 `Result(success, data, error)`。检查 `.success` 后再访问 `.data` 或 `.error.code/message/details`。动作成功时 `.data` 为 `None`。外层 `ok` 汇总本次请求中所有调用的成败；即使策略内部分支处理了错误，仍可在 `calls` 和 `backend_error` 看到底层错误记录。
-- 策略支持变量赋值、增量赋值（`+=` 等）、元组解包、四则与幂运算（`**`）、切片、布尔掩码、SDK 字段读取、条件、`for ... in range(...)` 以及 `sdk_policy` 列出的 `np.*` / `np.linalg.*`（含 `np.pi`、`np.deg2rad`、`np.rad2deg`、`np.linalg.norm`）和内建函数。末尾顶格写 `result = ...`，或在末尾 `if/else` 每条分支都以 `result = ...` 结束。每段最多 16384 字符，循环总迭代最多 4096 次。禁止导入、任意方法调用、字段或下标写入和无界循环；执行前会完整预检语法、签名（含 `np.linalg.*`）和权限（若策略包含 `pyrobot.get_capabilities()`，则按动态刷新后的授权在运行时校验）。
+- 所有 SDK 调用都返回原版 `Result(success, data, error)`。检查 `.success` 后再访问 `.data` 或 `.error.code/message/details`。相对调整视角时从同一相机的 `Observation.camera_pose` 计算光学位姿目标，`ArmState.ee_pose` 供末端运动使用。主动观测成功时由 SDK 读取 `/operations/{id}/result`，直接使用新观测，不再补拍。其余运动方法成功时 `.data` 为 `None`。外层 `ok=true` 表示本次策略或工具执行、全部 SDK 调用和结果导出均成功。策略处理了某次 SDK 失败时，外层仍为 `ok=false`，保留策略的 `result`、逐次 `calls` 和最后一次 `backend_error`。任务是否达成还要看实测反馈。
+- 策略支持变量赋值、增量赋值（`+=` 等）、元组解包、四则与幂运算（`**`）、切片、布尔掩码、SDK 字段读取、条件、`for ... in range(...)` 以及 `sdk_policy` 列出的 `np.*` / `np.linalg.*`（含 `np.indices`、`np.inf`、`np.pi`、`np.deg2rad`、`np.rad2deg`、`np.linalg.norm`）和内建函数。末尾顶格写 `result = ...`，或在末尾 `if/else` 每条分支都以 `result = ...` 结束。每段最多 16384 字符，循环总迭代最多 4096 次。禁止导入、任意方法调用、字段或下标写入和无界循环。
+- 预检会拒绝既未提供也未在策略中赋值的名称（如误写的 `true`、`false`、`null`）。不分析每条分支的赋值顺序。预检还覆盖语法白名单、SDK 方法、构造器和 `np.linalg.*` 的参数绑定。含 `pyrobot.get_capabilities()` 时，动态权限在实际调用时检查。普通 NumPy 调用、变量取值、数组形状等仍可能在运行中报错。先完成必要计算，出错后核对 `calls`，不要重发已成功的动作。
 - 会话连接、2 秒心跳和退出释放由服务托管，`--timeout-s` 设置单次 HTTP 超时（默认 10 秒）。与原版 SDK 一致：运动操作互斥串行（并发运动返回 `ROBOT_BUSY`），在途运动或扫描期间仍可并发调用只读查询和 `cap_sdk__stop`。收到 `Ctrl+C`（`SIGINT`/`SIGTERM`）时会立刻锁死后续运动，若仍有在途运动会同步发起 `stop()` 中断，防止旧策略在退出期间继续下发动作。不要转发本机端口或与 Workbench 并行占用同一台设备。
 
 ### 调试落盘日志（`--log-dir`）
 
-启动服务时传入 `--log-dir outputs/pyrobot-runs/<名称>` 可完整持久化本次会话的所有调试产物（关闭服务后保留，但已过期 MCP 引用仍不可再通过 `cap_read_array` 读取）。每次启动会自动在 `--log-dir` 下创建独立的时间戳子目录 `YYYYMMDD_HHMMSS_NNN/`（具体路径见 `/health` 的 `log_dir`），复用同一启动命令不会覆盖历史会话：
+启动服务时传入 `--log-dir outputs/pyrobot-runs/<名称>` 可保存下列调试产物（关闭服务后保留，但已过期 MCP 引用仍不可再通过 `cap_read_array` 读取）。每次启动会自动在 `--log-dir` 下创建独立的时间戳子目录 `YYYYMMDD_HHMMSS_NNN/`（具体路径见 `/health` 的 `log_dir`），复用同一启动命令不会覆盖历史会话：
 
 - `session.json`：启动时间、授权参数与初始能力快照；
-- `events.jsonl`：每次 MCP 调用的耗时、参数、`ok`、`calls`、`backend_error`、`session_status`、`motion_locked` 与返回结果（`cap_read_array` 的 base64 块会自动省略以防日志膨胀），以及退出时主动发起 `stop()` 的结果（`_shutdown_stop`）；
+- `events.jsonl`：进入 PyRobot 调度并产生记录的调用耗时、参数、`ok`、`calls`、`backend_error`、`session_status`、`motion_locked` 与返回结果（`cap_read_array` 的 base64 块会自动省略以防日志膨胀），以及退出时主动发起 `stop()` 的结果（`_shutdown_stop`）；
 - `policies/0001.py`：Agent 提交的每段策略原文；
-- `images/`：每次 `capture` 附带的原始 RGB PNG；
-- `arrays/`：通过 `result` 导出的无损 `.npy` 原始数组。
+- `images/`：成功采图时保存的原始 RGB 快照。后续策略对同一数组做原地运算不会更改 PNG 或预览；
+- `arrays/`：通过 `result` 导出时的无损 `.npy` 数组。策略原地修改过的数组会保留修改后的值。
 
 调试日志写入失败时仅输出告警到 `stderr` 并在返回中附加 `logging_error`，绝不覆盖 SDK 已经产生的执行结果；`arrays/` 数组导出属于无损传输必需步骤，失败时会明确返回导出错误前缀并保留 `calls`，便于区分运动成功与数据保存失败。退出时 `stop()` 的失败、异常或超时同样记录到 `stderr` 和 `events.jsonl`（不做自动重试）。
 
 ### 原始数组与多帧数据
 
-策略内的 `rgb`、`depth`、`xyz` 均为 SDK 返回的原始 NumPy 数组。MCP 为每次成功 `capture` 附带相机名、调用序号和时间戳标注的 JPEG 预览（最长边 960 像素，仅供视觉预览，不影响原始坐标和内参）。
+策略内的 `rgb`、`depth`、`xyz` 均为 SDK 返回的原始 NumPy 数组。MCP 为每次成功的 `capture` 或 `observe_area` 附带相机名、调用序号和时间戳标注的 JPEG 预览（最长边 960 像素，仅供视觉预览，不影响原始坐标和内参）。
+
+某帧 JPEG 编码失败时，回复和事件日志中的 `preview_error` 按帧标签记录原因。其余帧仍可预览，`ok`、SDK 原始结果、数组引用和调用记录保持不变。不可根据缺少预览推断动作失败。
 
 Codex CLI 0.177.4 在同时收到 `structuredContent` 和图像块时可能只转发结构化字段。启动器通过 `X-ASPIRE-Image-Mode: content` 请求兼容模式。仅含图回复省略重复的 `structuredContent`，第一个文本块仍包含完整 JSON，后面依次是相机说明和 JPEG。无图回复和未设置该请求头的客户端保持原格式。直接返回 `load_array(ref)` 会得到数组引用，不能代替采图回复中的预览。
 
-GPT-6 Luna 通过 `functions.exec` 调用 MCP 时，启动器会提示 Agent 在 JavaScript 层分别输出 JSON、相机说明和 `image(block)`。直接 `text(reply)` 会把 JPEG 编成文本，模型收不到可看的图像。跨策略时用 `store` 和 `load` 保留解析后的 JSON，按实际返回结构取出同帧的 `ref`，通过 `JSON.stringify(ref)` 写入下一段 Python 策略。遇到 `unknown or expired array reference` 时，先逐字符核对引用，再检查是否切换过服务会话。
+GPT-6 Luna 通过 `functions.exec` 调用 MCP 时，启动器会提示 Agent 在 JavaScript 层分别输出 JSON、相机说明和 `image(block)`。直接 `text(reply)` 会把 JPEG 编成文本，模型收不到可看的图像。预览可能缩放，定位时需按原始 RGB 尺寸换算坐标，并在同帧原图上核对目标像素。跨策略时用 `store` 和 `load` 保留解析后的 JSON，按实际返回结构取出同帧的 `ref`，通过 `JSON.stringify(ref)` 写入下一段 Python 策略。遇到 `unknown or expired array reference` 时，先逐字符核对引用，再检查是否切换过服务会话。
 
 放入 `result` 的数组会以原始字节保存至服务私有临时目录，MCP 返回 `ref`、`shape`、`dtype`、`order` 和 `nbytes`。后续策略使用 `load_array(ref)` 读回只读数组；直接 MCP 工具 `cap_read_array(ref, offset=0, length=65536)` 返回 C 序原始字节的 Base64，按 `next_offset` 读至 `null`，无损保留字节序、NaN 位模式和空数组。标量非有限浮点以 `{"nonfinite": "nan"}` 等标记序列化。正常关闭服务时清理临时目录并使引用失效。
 
 ### 运动权限与场景有效性
 
-默认只读。**注意：`--allow-motion` 会开放后端 `supported_apis` 授权的全部原生 SDK 运动与扫描接口**（`move_to_pose`、`move_by_pose`、`set_gripper`、`start_global_scan`），不再像早期 CAP 兼容层那样仅限受限位移/时长；启用前提是后端同时开放 `stop`。服务端不附加额外位移/时长限制、不改写开度、不拆分双臂、不自动重发。仅在现场确认机型、工作空间、监督和独立硬件急停后启用。
+默认只读。**注意：`--allow-motion` 会开放后端 `supported_apis` 授权的全部原生 SDK 运动与扫描接口**（`move_to_pose`、`move_by_pose`、`set_gripper`、`observe_area`、`start_global_scan`）。经核验的 G1 MuJoCo 会话还可用 `set_skillhand`。启用前提是后端同时开放 `stop`。服务端不附加额外位移/时长限制、不改写开度、不拆分双臂、不自动重发。仅在现场确认机型、工作空间、监督和独立硬件急停后启用。
 
-- 扫描会产生真实运动，从扫描到读点云需保持底盘静止。检查本次扫描成功后再读点云。扫描失败或中断可能未回位且保留上一轮场景；物体或手臂移动不会更新场景，空点云也不能证明空间无障碍。
+- S2 多视角扫描会产生真实运动，从扫描到读点云需保持底盘静止。检查本次扫描成功后再读点云。扫描失败或中断可能未回位且保留上一轮场景；物体或手臂移动不会更新场景，空点云也不能证明空间无障碍。
 - 无论是独立 `cap_sdk__stop` 还是另一段策略中的 `pyrobot.stop()`，都可以中断在途运动并阻止其他正在运行策略继续发后续动作；已被取消的旧策略若在清理分支里再次调用 `pyrobot.stop()`，仍会向后端发送停止请求，但不会重新获得后续运动权限。停止成功后会话仍可继续使用。确认会话失效、停止失败/抛出异常、任意 SDK 调用（含只读接口）返回 `INTERVENTION_REQUIRED`、运动返回 `MOTION_STATE_UNKNOWN` 或运动抛出异常时会锁定后续运动（`motion_locked=true`），需现场核实并重启服务。
 - 与原版 `pyrobot-sdk` 协议边界一致：`stop()` 取消的是后端当前 Operation，无法原子性拦截后端尚未登记的在途 HTTP 运动请求；`motion_locked` 仅表示 ASPIRE 本地禁止提交后续运动，不能证明物理机器人已经静止。软件停止无法替代硬件急停。
 
@@ -173,3 +216,98 @@ GPT-6 Luna 通过 `functions.exec` 调用 MCP 时，启动器会提示 Agent 在
 ```
 
 视觉用例验证模型能通过 MCP 识别红色目标形状、自选像素、复用同帧深度并计算基座坐标。去掉 `-k test_visual_localization` 可运行全部用例。每个用例在本机随机端口启动独立 HTTP 模拟后端、原版 SDK 会话和 PyRobot MCP 服务，通过 `scripts/start_pyrobot_agent.sh exec --approve-program` 发送中文任务并记录产物到 `outputs/pyrobot-agent/`。
+
+## 官方 Backend 离线验收
+
+以下命令从 ASPIRE 根目录运行。已验证厂商仓库 `pyrobotool_backend` 的 `8143eab` 和 SDK 0.1.0。首次安装时使用独立环境和 `--no-config`，避免继承 ASPIRE 根项目的依赖覆盖规则。
+
+```bash
+vendor="$PWD/third_party/机器人统一接口"
+backend="$vendor/repos/pyrobotool_backend"
+py="$PWD/.venv-pyrobot-backend/bin/python"
+uv --no-config venv --python 3.11 .venv-pyrobot-backend
+uv --no-config pip install --python "$py" -r "$backend/pyproject.toml" --extra dev --extra aruco \
+  numpy==1.26.4 opencv-python-headless==4.11.0.86 scipy "$vendor"/sdk/current/*.whl
+uv --no-config pip check --python "$py"
+```
+
+### B1 运行官方离线测试
+
+在临时目录运行厂商当前提交的源码，保留厂商网络隔离和超时设置。临时目录随子 Shell 退出清理。两个机型的定向用例已包含在全套中。
+
+```bash
+(
+  set -eo pipefail
+  src=$(mktemp -d)
+  trap 'rm -rf -- "$src"' EXIT
+  git -C "$backend" archive HEAD | tar -x -C "$src"
+  cd "$src"
+  export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPYCACHEPREFIX="$src/.bytecode"
+  export PYTHONPATH="$src/src:$src/third_party:$src/pyrobot_mcp/src:$src/pyrobot_sdk/src:$src/pyrobot_workbench/src"
+  "$py" -m pytest -v tests/test_sdk_backend.py::test_all_public_methods
+  "$py" -m pytest -q
+)
+```
+
+### B2 使用真实 GPT-6 Luna 和官方 FakeRobot
+
+```bash
+.venv-pyrobot/bin/python -I -m pytest -q -s tests/pyrobot_official_e2e.py
+```
+
+该测试显式调用 Codex CLI 并消耗模型额度。可加 `-k ubt_cruzr_s2` 或 `-k agibot_g1` 单独运行。每个用例在独立子进程复用官方 `tests/test_sdk_backend.py` 的夹具，启用官方网络检查，只监听本机随机端口，不接受外部后端地址。ASPIRE 使用原版 SDK 通过 HTTP 访问厂商应用。厂商夹具在其进程内替换的 HTTP 客户端不会影响 ASPIRE。
+
+两次使用同一条中文任务。Agent 读取能力后自主生成策略，覆盖双臂状态、六维力、头部 RGB-D、双臂绝对位姿、单臂相对位移、按权限操作夹爪、腕部主动观测、扫描、点云和空闲停止。G1 夹具没有授权 `set_gripper`。这里的相机、状态、正逆运动学均为测试数据，不能验证到位、抓取、物理急停或 MuJoCo 灵巧手扩展。
+
+每次在 `outputs/pyrobot-agent/official-<机型>-*/` 保存任务、模型日志、答复、`backend.json`（HTTP 请求和 FakeRobot 调用）及 `run/*/`（会话、策略、事件、图像和无损数组）。原有 Mock 测试继续用于故障注入和合成场景。
+
+## B3 官方 G1 MuJoCo 运动学仿真
+
+从 ASPIRE 根目录操作。求解器和仿真使用独立的 Python 3.11 环境，ASPIRE 和 Code Agent 沿用 `.venv-pyrobot`。下列命令适用于有 EGL 的无桌面主机。无需启动真机 rosbridge 或连接隧道。
+
+首次准备仿真环境时执行一次安装。通过 `PYTHONPATH` 加载厂商源码，不在第三方目录安装或构建。
+
+```bash
+vendor="$PWD/third_party/机器人统一接口"
+uv --no-config venv --python 3.11 .venv-pyrobot-mujoco
+uv --no-config pip install --python .venv-pyrobot-mujoco/bin/python \
+  -r "$vendor/repos/pyrobotool_backend/pyproject.toml" --extra aruco \
+  mujoco==4.2.0 scipy "$vendor"/sdk/current/*.whl
+uv --no-config pip check --python .venv-pyrobot-mujoco/bin/python
+```
+
+确认 18093、18094 和 18223 端口空闲。以下各终端均从 ASPIRE 根目录启动。第一个终端启动 G1 本机运动学求解器。
+
+```bash
+repos="$PWD/third_party/机器人统一接口/repos"
+g1="$repos/pyrobotool_backend/configs/robots/agibot_g1"
+env -i PATH=/usr/bin:/bin PYTHONPATH="$repos/rosbridge" OPENBLAS_NUM_THREADS=1 \
+  .venv-pyrobot-mujoco/bin/python -B -m kinematic_solver --backend simple \
+  --host 127.0.0.1 --port 18093 --profile-path "$g1/profile.json" --urdf-path "$g1/model.urdf" \
+  --left-tcp-link Link_hand_l --right-tcp-link Link_hand_r
+```
+
+第二个终端启动官方仿真后端。安装新版 SDK 后仍需重启仿真并重新扫描。启动脚本从本地仓库导出 `8143eab` 到临时目录，校验并应用 SDK 随附的 `g1-mujoco-depth.patch`，退出时清理临时副本。原始仓库保持不变。直接启动旧仓库的 `scripts/g1_mujoco.py` 不会加载修复。
+
+```bash
+scripts/start_pyrobot_g1_mujoco.sh
+```
+
+第三个终端启动 ASPIRE。必须保留 `--g1-mujoco` 以检查后端的引擎和机型。仅在仿真中执行下列带运动权限的命令。
+
+```bash
+.venv-pyrobot/bin/python -I -B -m cap_harness.pyrobot.server \
+  --backend-url http://127.0.0.1:18094 --g1-mujoco --expected-model agibot_g1 \
+  --allow-motion --timeout-s 60 --port 18223 --log-dir outputs/pyrobot-runs/g1-mujoco
+```
+
+第四个终端运行真实模型，会消耗模型额度。先核对健康检查返回的 `g1_mujoco`、`motion_enabled` 均为 true，`motion_locked` 为 false。
+
+```bash
+curl --noproxy '*' -fsS http://127.0.0.1:18223/health
+ASPIRE_PYROBOT_PROVIDER=codex ASPIRE_PYROBOT_PORT=18223 \
+  scripts/start_pyrobot_agent.sh exec --approve-program \
+  '仅本机 G1 MuJoCo。根据能力图自主生成策略，读取双臂初始状态和左腕 RGB-D，双臂沿基座 X 正向同步移动 5 mm，用时 2 秒。回读状态并复拍左腕，量化位移。达标后按初始末端位姿回位并验证。每步检查成功标志，失败停止，不重复运动。返回完整状态与图像。'
+```
+
+退出时先结束 Agent，再依次关闭 ASPIRE、仿真后端和求解器。官方脚本用关节插值和正向运动学更新姿态，场景有静态参考物、头部和双腕相机。可检验位姿、开度和 RGB-D 反馈。求解器未启用碰撞检查，接触力、持物和装配成功率需另行验证。

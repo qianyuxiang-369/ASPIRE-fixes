@@ -15,7 +15,7 @@ from cap_harness.pyrobot import server
 
 
 def request_trace(output):
-    """Watch the SDK 0.1.0rc1 HTTP boundary, including heartbeat and operation polls."""
+    """Watch the SDK 0.1.0 HTTP boundary, including heartbeat and operation polls."""
     exchange = Robot._exchange.__code__
 
     def trace(frame, event, arg):
@@ -26,7 +26,7 @@ def request_trace(output):
         method = frame.f_locals["method"]
         path = frame.f_locals["path"].partition("?")[0]
         if path.startswith("/operations/") and path != "/operations/current":
-            path = "/operations/{id}"
+            path = "/operations/{id}" + ("/result" if path.endswith("/result") else "")
         error = None
 
         def finish(frame, event, arg):

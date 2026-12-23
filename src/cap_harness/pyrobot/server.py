@@ -5,20 +5,19 @@ from __future__ import annotations
 import argparse
 from collections.abc import Callable, Mapping
 from contextlib import asynccontextmanager
+import http.client
 import inspect
+import json
 from pathlib import Path
 import sys
 import time
 from typing import Any
+from urllib.parse import urlsplit
 
 from pyrobot_sdk import Robot, SessionError
 
-from cap_harness.agent.mcp import (
-    CapMcpBridge,
-    _object_schema,
-    bridge_transport,
-    create_lifespan,
-)
+from cap_harness.agent import mcp as cap_mcp
+from cap_harness.agent.mcp import CapMcpBridge, _object_schema, bridge_transport, create_lifespan
 
 from . import sdk_policy
 from .arrays import CHUNK_BYTES, ArrayStore
@@ -108,20 +107,51 @@ class PyRobotBridge(CapMcpBridge):
         return specs
 
     def call(self, name: str, arguments: Mapping[str, Any] | None = None) -> Any:
+        from jsonschema import validate
         from mcp.server.lowlevel.server import request_ctx
+        from mcp.types import CallToolResult, TextContent
 
-        reply = super().call(name, arguments)
+        try:
+            args = dict(arguments or {})
+            spec = next((s for s in self.tool_specs() if s.name == name), None)
+            if spec is None:
+                raise ValueError(f"unknown tool {name!r}")
+            validate(args, spec.inputSchema)
+            started = time.monotonic()
+            value, frames = self._dispatch(name, args)
+        except Exception as exc:
+            value, previews = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}, []
+        else:
+            previews = self._previews(frames, value)
+            if self.recorder is not None:
+                try:
+                    self.recorder.record(
+                        tool=name,
+                        args=args,
+                        value=value,
+                        frames=frames,
+                        elapsed_s=time.monotonic() - started,
+                    )
+                except Exception as exc:
+                    msg = f"{type(exc).__name__}: {exc}"
+                    print(f"pyrobot recorder write failed: {msg}", file=sys.stderr)
+                    value["logging_error"] = msg
+
+        value = cap_mcp._jsonable(value)
         # Codex 0.177 prefers structuredContent and drops sibling image blocks.
         # The first text block already contains the full JSON result.
         ctx = request_ctx.get(None)
-        if (
-            ctx is not None
+        content_only = (
+            previews
+            and ctx is not None
             and ctx.request is not None
             and ctx.request.headers.get("x-aspire-image-mode") == "content"
-            and any(block.type == "image" for block in reply.content)
-        ):
-            reply.structuredContent = None
-        return reply
+        )
+        return CallToolResult(
+            content=[TextContent(type="text", text=json.dumps(value)), *previews],
+            structuredContent=None if content_only else value,
+            isError=value["ok"] is False,
+        )
 
     def _run_sdk(self, name: str, args: dict[str, Any]):
         invocation = Invocation(self.session)
@@ -154,7 +184,6 @@ class PyRobotBridge(CapMcpBridge):
         return value, invocation.frames
 
     def _dispatch(self, name: str, args: dict[str, Any]):
-        started = time.monotonic()
         if name == "get_capability_graph":
             value: dict[str, Any] = {
                 "ok": True,
@@ -162,7 +191,9 @@ class PyRobotBridge(CapMcpBridge):
                 "tools": {s.name: s.description for s in self.tool_specs()},
                 "sdk_policy": {
                     "entry": "cap_run_program(code=...). Check each Result.success before "
-                    "dependent calls. Preserve errors and stop on invalid sessions. Check "
+                    "dependent calls. Outer ok requires all SDK calls to succeed, even for "
+                    "handled errors. A preview_error only affects the JPEG. "
+                    "Preserve errors and stop on invalid sessions. Check "
                     "nullable fields in record_types even after success. Missing depth means "
                     "no ratio (None), not 0. End with result = ... in the requested format "
                     "at top level or in every final if/else branch.",
@@ -171,7 +202,9 @@ class PyRobotBridge(CapMcpBridge):
                     "No item/field writes, .append(), .tolist(), array methods, imports or "
                     "comprehensions. Use only listed functions, np.*, np.linalg.* and pyrobot.*. "
                     "Use if/else and for i in range(...). "
-                    "Preflight checks the entire program before SDK calls.",
+                    "Use Python True/False/None. Preflight checks syntax, unbound names and "
+                    "SDK, constructor and np.linalg signatures. "
+                    "Runtime errors can follow successful actions. Check calls before recovery.",
                     "methods": {n: description(n) for n in sorted(self.session.available())},
                     "constructors": [
                         n + policy_signature(inspect.signature(c)) for n, c in CONSTRUCTORS.items()
@@ -184,12 +217,14 @@ class PyRobotBridge(CapMcpBridge):
                         + [f"linalg.{k}" for k in sdk_policy.NUMPY_LINALG]
                     ),
                     "builtins": sorted(sdk_policy.BUILTINS) + ["range", "load_array"],
-                    "arrays": "Within a policy use shot.data.depth, cloud.data.xyz and "
+                    "arrays": "For reuse, return observations in result before further processing. "
+                    "Within a policy use shot.data.depth, cloud.data.xyz and "
                     "cloud.data.rgb as NumPy arrays directly. They have NO .ref. Only the MCP "
                     "reply exports arrays as ref, shape, dtype, nbytes. Use load_array(ref) "
                     "with a ref string from a PREVIOUS policy. JPEGs are previews only.",
                     "motion": "SDK uses native units and constraints (base_link, metres, radians, "
-                    "seconds, XYZW quaternions). Check measured feedback before proceeding.",
+                    "seconds, XYZW quaternions). S6 opening_ratio is unitless. "
+                    "observe_area moves the arm. Check measured feedback before proceeding.",
                 },
             }
             frames: dict[str, Any] = {}
@@ -201,20 +236,24 @@ class PyRobotBridge(CapMcpBridge):
         else:
             value, frames = self._run_sdk(name, args)
         value["session_status"] = self.session.session_status
-        if self.recorder is not None:
+        return value, frames
+
+    @staticmethod
+    def _previews(frames, value):
+        """A failed optional JPEG must never hide completed SDK calls."""
+        from mcp.types import ImageContent, TextContent
+
+        previews = []
+        for camera, frame in frames.items():
             try:
-                self.recorder.record(
-                    tool=name,
-                    args=args,
-                    value=value,
-                    frames=frames,
-                    elapsed_s=time.monotonic() - started,
+                image = ImageContent(
+                    type="image", data=cap_mcp._encode_jpeg(frame), mimeType="image/jpeg"
                 )
             except Exception as exc:
-                msg = f"{type(exc).__name__}: {exc}"
-                print(f"pyrobot recorder write failed: {msg}", file=sys.stderr)
-                value["logging_error"] = msg
-        return value, frames
+                value.setdefault("preview_error", {})[camera] = f"{type(exc).__name__}: {exc}"
+                continue
+            previews.extend((TextContent(type="text", text=f"camera: {camera}"), image))
+        return previews
 
 
 def create_app(
@@ -271,6 +310,8 @@ def create_app(
             "session_status": status,
             "backend": "pyrobot",
             "robot_model": session.caps.robot_model,
+            "sdk_version": caps["sdk_version"],
+            "g1_mujoco": caps["g1_mujoco"],
             "motion_enabled": caps["motion_enabled"],
             "motion_locked": caps["motion_locked"],
             "log_dir": str(bridge.recorder.root) if bridge.recorder is not None else None,
@@ -298,6 +339,36 @@ def run_server(
     _PyRobotServer(uvicorn.Config(app, host=host, port=port)).run()
 
 
+def _verify_g1_mujoco(url: str, timeout: float) -> None:
+    """Follow the SDK simulation example before opening the exclusive session."""
+    target = urlsplit(url)
+    if (
+        target.scheme not in ("http", "https")
+        or not target.hostname
+        or target.query
+        or target.fragment
+    ):
+        raise ValueError("Expected an HTTP(S) backend URL")
+    connection = (
+        http.client.HTTPSConnection if target.scheme == "https" else http.client.HTTPConnection
+    )
+    conn = connection(target.netloc, timeout=timeout)
+    try:
+        conn.request("GET", target.path.rstrip("/") + "/api/v1/bootstrap?workbench=1")
+        response = conn.getresponse()
+        if response.status != 200:
+            raise ValueError(f"MuJoCo bootstrap returned HTTP {response.status}")
+        info = json.load(response)
+    finally:
+        conn.close()
+    if (
+        not isinstance(info, dict)
+        or info.get("simulation_engine") != "mujoco"
+        or info.get("selected_robot_id") != "agibot_g1"
+    ):
+        raise ValueError("Expected a G1 MuJoCo backend")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backend-url", required=True)
@@ -306,11 +377,16 @@ def main():
         default=None,
         help="Optional robot_model check on startup and capability refresh",
     )
+    parser.add_argument(
+        "--g1-mujoco",
+        action="store_true",
+        help="Verify the G1 MuJoCo backend and enable its separate skillhand extensions",
+    )
     parser.add_argument("--port", type=int, default=8223)
     parser.add_argument(
         "--allow-motion",
         action="store_true",
-        help="Enable native SDK motion and scan methods authorized by backend supported_apis",
+        help="Enable authorized SDK motions including active observation, scan and simulated hands",
     )
     parser.add_argument("--timeout-s", type=float, default=10.0)
     parser.add_argument(
@@ -319,11 +395,17 @@ def main():
         help="Optional directory to persist policies, MCP events, RGB PNGs and raw .npy arrays",
     )
     args = parser.parse_args()
+    if args.g1_mujoco:
+        try:
+            _verify_g1_mujoco(args.backend_url, args.timeout_s)
+        except (OSError, http.client.HTTPException, ValueError) as exc:
+            parser.error(f"G1 MuJoCo verification failed: {exc}")
     with Robot(args.backend_url, timeout_s=args.timeout_s) as robot:
         session = PyRobotSession(
             robot,
             allow_motion=args.allow_motion,
             expected_model=args.expected_model,
+            g1_mujoco=args.g1_mujoco,
         )
         run_server(
             session,

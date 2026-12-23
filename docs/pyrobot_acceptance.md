@@ -39,7 +39,7 @@ codex --version
 codex login status
 ```
 
-预期 Python 路径含 `.venv-pyrobot`，SDK 版本为 `0.1.0rc1`。PyRobot 默认使用 `gpt-6-luna`，可在下面的模拟测试日志 `agent.log` 中核实 `model` 和 `provider`。
+预期 Python 路径含 `.venv-pyrobot`，SDK 版本为 `0.1.0`。PyRobot 默认使用 `gpt-6-luna`，可在下面的模拟测试日志 `agent.log` 中核实 `model` 和 `provider`。
 
 可选离线演练只需终端 B。第一条运行模拟后端回归，第二条会请求真实模型并消耗额度，自己启动临时模拟服务。无需开真机隧道或启动终端 A。
 
@@ -86,13 +86,15 @@ cat "$RUN/session.json"
   "session_status": {"state": "last_success", "observed_at_utc": "2026-12-21T09:10:36+00:00"},
   "backend": "pyrobot",
   "robot_model": "ubt_cruzr_s2",
+  "sdk_version": "0.1.0",
+  "g1_mujoco": false,
   "motion_enabled": false,
   "motion_locked": false,
   "log_dir": "/path/to/ASPIRE/outputs/pyrobot-runs/s2-readonly/时间戳_001"
 }
 ```
 
-核对 `session.json` 中 `allow_motion=false`、`capabilities.arms`、`cameras`、`supported_apis`、`gripper_limits`。后端可以列出运动接口，本地只读服务仍会屏蔽发起新运动的接口。若开放了 stop，停止接口依然可用。健康页展示本地服务状态和上次业务调用的观测时间，后续实际读取才能证明设备当前可用。若 `session_status.state` 为 `invalid`，先核实后台会话与设备状态。心跳追踪见[会话诊断](pyrobot.md#会话诊断)。
+核对 `session.json` 中 `allow_motion=false`、`capabilities.sdk_version`、`capabilities.g1_mujoco=false`、`capabilities.arms`、`cameras`、`supported_apis`、`gripper_limits`。后端可以列出运动接口，本地只读服务仍会屏蔽发起新运动的接口。若开放了 stop，停止接口依然可用。健康页展示本地服务状态和上次业务调用的观测时间，后续实际读取才能证明设备当前可用。若 `session_status.state` 为 `invalid`，先核实后台会话与设备状态。心跳追踪见[会话诊断](pyrobot.md#会话诊断)。
 
 **验证释放**　在没有任务运行时，终端 A 按一次 Ctrl+C，等待退出。若可看后端日志，确认 `DELETE /api/v1/session` 成功。重新执行终端 A 的只读启动命令，再执行终端 B 的健康检查并刷新 RUN。能重新建连且目录已更新，说明会话可再次取得。重新建连本身无法区分主动释放和超时回收。保持第二次启动的 A 运行到阶段 3 结束。
 
@@ -189,11 +191,13 @@ scripts/start_pyrobot_agent.sh exec --approve-program \
 
 核对两段策略和现场图。首次采图应有一条 `pyrobot.capture`，随后 `calls=[]`。检查所选像素落在目标内部，预览若缩放须映射回原图。按 `depth[v,u]` 周围的原始数据复核统计与同帧外参。复算一致只验证数学换算，实际定位精度需另用已知基座坐标的参照物测量。
 
+升级后需重新核对现场后端版本与能力。S2 状态中的 `opening_ratio=None` 不影响米制 `gripper_width`。若反馈缺失或 `/mc/sdk/robot_state` 超时，保留错误和时间戳，暂停运动验收。只读采图使用 `capture`，不得用会移动手臂的 `observe_area` 替代。
+
 ## 4　现场监督下的单夹爪测试
 
 **从这里开始会开放真实运动。** 先完成现场风险评估，确认作业区域、防护、机器人型号、空夹爪、独立硬件急停及监督人员。SDK 没有碰撞检测、路径保证或 Workbench 二次确认。由现场负责人给出允许的目标、时长和验收容差。参考SDK 随附的原版接口手册 `API.md`与[机器人现场验收的一般原则](https://www.osha.gov/otm/section-4-safety-hazards/chapter-4)。
 
-终端 A 先在空闲时退出只读服务，确认释放后再启动。此开关会开放后端授权的全部运动和扫描能力，无法只开放某一只夹爪。
+终端 A 先在空闲时退出只读服务，确认释放后再启动。此开关会开放后端授权的全部运动能力（包括主动观测和扫描），无法只开放某一只夹爪。
 
 ```bash
 .venv-pyrobot/bin/python -I -m cap_harness.pyrobot.server \

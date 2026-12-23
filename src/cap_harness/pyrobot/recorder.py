@@ -94,6 +94,7 @@ class RunRecorder:
             "ok": value.get("ok"),
             "calls": value.get("calls"),
             "backend_error": value.get("backend_error"),
+            "preview_error": value.get("preview_error"),
             "session_status": value.get("session_status"),
             "motion_locked": value.get("motion_locked"),
             "error": value.get("error"),

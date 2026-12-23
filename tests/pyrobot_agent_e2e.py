@@ -21,6 +21,36 @@ from cap_harness.pyrobot.server import PyRobotBridge, create_app
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def run_codex(app, prompt, out):
+    (out / "task.txt").write_text(prompt)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = str(sock.getsockname()[1])
+        server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
+        thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]})
+        thread.start()
+        try:
+            deadline = time.monotonic() + 20
+            while not server.started:
+                assert thread.is_alive() and time.monotonic() < deadline
+                time.sleep(0.02)
+            with (out / "agent.log").open("w") as log, (out / "answer.md").open("w") as answer:
+                subprocess.run(
+                    [ROOT / "scripts/start_pyrobot_agent.sh", "exec", "--approve-program", prompt],
+                    cwd=ROOT,
+                    env=dict(os.environ, ASPIRE_PYROBOT_PORT=port),
+                    stdin=subprocess.DEVNULL,
+                    stdout=answer,
+                    stderr=log,
+                    timeout=300,
+                    check=True,
+                )
+        finally:
+            server.should_exit = True
+            thread.join(timeout=10)
+    assert not thread.is_alive()
+
+
 def run_agent(station, monkeypatch, case, task, *, motion=False):
     """Start the real transport on an OS-assigned port. Record the requests at both layers."""
     root = ROOT / "outputs/pyrobot-agent"
@@ -55,39 +85,13 @@ def run_agent(station, monkeypatch, case, task, *, motion=False):
         "所有业务调用均放在策略内。不要查看测试、示例、日志或源码。只执行以下任务，简要报告实测结果。\n"
         + task
     )
-    (out / "task.txt").write_text(prompt)
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = str(sock.getsockname()[1])
-        server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
-        thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]})
-        thread.start()
-        try:
-            deadline = time.monotonic() + 20
-            while not server.started:
-                assert thread.is_alive() and time.monotonic() < deadline
-                time.sleep(0.02)
-            with (out / "agent.log").open("w") as log, (out / "answer.md").open("w") as answer:
-                subprocess.run(
-                    [ROOT / "scripts/start_pyrobot_agent.sh", "exec", "--approve-program", prompt],
-                    cwd=ROOT,
-                    env=dict(os.environ, ASPIRE_PYROBOT_PORT=port),
-                    stdin=subprocess.DEVNULL,
-                    stdout=answer,
-                    stderr=log,
-                    timeout=300,
-                    check=True,
-                )
-        finally:
-            server.should_exit = True
-            thread.join(timeout=10)
-            paths = [p for p in station.paths if p[1] != "/session/heartbeat"]
-            (out / "backend.json").write_text(
-                json.dumps(
-                    dict(paths=paths, commands=station.commands, boxes=station.boxes), indent=2
-                )
-            )
-    assert not thread.is_alive()
+    try:
+        run_codex(app, prompt, out)
+    finally:
+        paths = [p for p in station.paths if p[1] != "/session/heartbeat"]
+        (out / "backend.json").write_text(
+            json.dumps(dict(paths=paths, commands=station.commands, boxes=station.boxes), indent=2)
+        )
     assert trace and trace[0]["tool"] == "get_capability_graph", out
     assert trace[0]["reply"]["capabilities"]["motion_enabled"] is motion
     runs = [item for item in trace if item["tool"] != "get_capability_graph"]

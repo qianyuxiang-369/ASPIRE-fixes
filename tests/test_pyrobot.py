@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 from types import SimpleNamespace
+from unittest.mock import DEFAULT, Mock
 from urllib.parse import parse_qs, urlsplit
 import urllib.request
 
@@ -25,7 +26,7 @@ pytest.importorskip("mcp")
 TestClient = pytest.importorskip("fastapi.testclient").TestClient
 msgpack = pytest.importorskip("msgpack")
 
-from cap_harness.pyrobot.native import PyRobotSession  # noqa: E402
+from cap_harness.pyrobot.native import METHODS, PyRobotSession, binding  # noqa: E402
 from cap_harness.pyrobot.server import PyRobotBridge, create_app  # noqa: E402
 
 
@@ -71,6 +72,10 @@ def station():
     s = SimpleNamespace(
         caps=caps,
         commands=[],
+        observations={},
+        hand_angles={},
+        ratios={},
+        bootstrap={},
         boxes=[],
         rgb=np.arange(12, dtype=np.uint8).reshape(2, 2, 3),
         intrinsics=dict(fx=10.0, fy=11.0, cx=1.0, cy=1.0, width=2, height=2),
@@ -99,14 +104,27 @@ def station():
             s.paths.append((self.command, path))
             data = error = None
             binary = False
+            if path == "/bootstrap?workbench=1":
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps(s.bootstrap).encode())
+                return
             if path == "/session" and self.command == "POST":
                 data = {"session_id": "fake"}
             else:
                 assert self.headers["X-Robot-Session"] == "fake"
                 if path in ("/session", "/session/heartbeat"):
                     pass
-                elif s.mode == "expired":
-                    error = dict(code="ROBOT_NOT_READY", message="No matching session")
+                elif s.mode in ("missing", "expired") or (
+                    s.mode == "expire_on_poll" and path.startswith("/operations/")
+                ):
+                    # robot_api.handle distinguishes status/stop from ordinary requests.
+                    operation = path.startswith("/operations/") and not path.endswith("/result")
+                    message = "Session expired during operation" if operation else "Session expired"
+                    error = dict(
+                        code="MOTION_STATE_UNKNOWN" if operation else "ROBOT_NOT_READY",
+                        message="No matching session" if s.mode == "missing" else message,
+                    )
                 elif path == "/robot/capabilities":
                     data = caps
                 elif path.startswith("/robot/state?"):
@@ -124,6 +142,9 @@ def station():
                         gripper_width=s.right_width,
                         timestamp=s.stamp + 0.25,
                     )
+                    for side, sample in zip(arms, (data, right), strict=True):
+                        if side in s.ratios:
+                            sample.update(gripper_width=None, opening_ratio=s.ratios[side])
                     if path.endswith("arm=dual"):
                         data = [data, right]
                     elif path.endswith("arm=right"):
@@ -140,10 +161,13 @@ def station():
                         data = [data, right]
                     elif path.endswith("arm=right"):
                         data = right
-                elif path == "/robot/capture":
+                elif path == "/robot/skillhand" and self.command == "GET":
+                    data = s.hand_angles
+                elif path == "/robot/capture" or path in s.observations:
                     binary = True
+                    request = s.observations.get(path, body)
                     data = dict(
-                        camera=body["camera"],
+                        camera=request["camera"],
                         timestamp=1,
                         camera_pose=s.pose,
                         intrinsics=s.intrinsics,
@@ -193,17 +217,43 @@ def station():
                         data = dict(status="succeeded")
                 elif path in (
                     "/scene/global-scan",
+                    "/robot/observe-area",
+                    "/robot/skillhand",
                     "/robot/gripper",
                     "/robot/move-to-pose",
                     "/robot/move-by-pose",
                 ):
                     s.commands.append(body)
-                    if path == "/scene/global-scan":
+                    if path == "/robot/observe-area":
+                        op = self.headers["X-Operation-Id"]
+                        s.observations[f"/operations/{op}/result"] = body
+                    elif path == "/robot/skillhand":
+                        s.hand_angles.update(body["targets"])
+                    elif path == "/robot/gripper":
+                        sides = arms if body["arm"] == "dual" else [body["arm"]]
+                        actions = body["action"] if body["arm"] == "dual" else [body["action"]]
+                        for side, action in zip(sides, actions, strict=True):
+                            if s.mode == "skipped":
+                                continue
+                            if side in s.ratios:
+                                s.ratios[side] = (
+                                    action["opening_ratio"]
+                                    if isinstance(action, dict)
+                                    else float(action == "open")
+                                )
+                            else:
+                                width = action
+                                if isinstance(action, str):
+                                    limits = caps["gripper_limits"].get(side, [0.0, 0.05])
+                                    width = limits[1] if action == "open" else limits[0]
+                                if side == "left":
+                                    s.width = width
+                                else:
+                                    s.right_width = width
+                    elif path == "/scene/global-scan":
                         s.scanned = True
                     elif body["arm"] == "dual":
-                        if "action" in body:
-                            s.width, s.right_width = body["action"]
-                        elif "target_pose" in body:
+                        if "target_pose" in body:
                             s.pose, s.right_pose = [dict(p) for p in body["target_pose"]]
                         else:
                             if s.right_pose is None:
@@ -215,17 +265,13 @@ def station():
                                     pose[axis] += delta["d" + axis]
                     elif s.mode != "skipped" and body.get("arm") != "dual":
                         if body.get("arm") == "right":
-                            if "action" in body:
-                                s.right_width = body["action"]
-                            elif "target_pose" in body:
+                            if "target_pose" in body:
                                 s.right_pose = dict(body["target_pose"])
                             else:
                                 base = dict(s.right_pose or s.pose)
                                 for axis in "xyz":
                                     base[axis] += body["delta_pose"]["d" + axis]
                                 s.right_pose = base
-                        elif "action" in body:
-                            s.width = body["action"]
                         elif "target_pose" in body:
                             s.pose = body["target_pose"]
                         else:
@@ -249,7 +295,8 @@ def station():
         thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02})
         thread.start()
         try:
-            with sdk.Robot(f"http://127.0.0.1:{server.server_port}") as robot:
+            s.url = f"http://127.0.0.1:{server.server_port}"
+            with sdk.Robot(s.url) as robot:
                 s.robot = robot
                 yield s
             assert s.paths.count(("POST", "/session")) == s.paths.count(("DELETE", "/session")) == 1
@@ -290,8 +337,20 @@ def test_all_sdk_methods_and_permissions(station, native):
         if not n.startswith("_") and n != "close"
     }
     graph = native.call("get_capability_graph").structuredContent
-    assert len(public) == 10 and set(graph["sdk_policy"]["methods"]) == public
-    assert all("cap_sdk__" + n in graph["tools"] for n in public)
+    assert len(public) == 13 and set(METHODS) == public
+    for name in public:
+        signature = inspect.signature(getattr(sdk.Robot, name))
+        assert binding(name)[0] == signature.replace(
+            parameters=list(signature.parameters.values())[1:]
+        )
+    # A backend with the original 10 methods does not acquire new permissions on upgrade.
+    assert set(graph["sdk_policy"]["methods"]) == public - {
+        "get_skillhand",
+        "set_skillhand",
+        "observe_area",
+    }
+    assert all("cap_sdk__" + n in graph["tools"] for n in station.caps["supported_apis"])
+    assert graph["capabilities"]["sdk_version"] == "0.1.0"
     assert graph["capabilities"]["motion_enabled"]
     # No redundant CAP compatibility tools should exist.
     for removed in (
@@ -306,12 +365,20 @@ def test_all_sdk_methods_and_permissions(station, native):
     ):
         assert removed not in graph["tools"]
 
+    station.caps["supported_apis"].append("observe_area")
     readonly = PyRobotBridge(PyRobotSession(station.robot))
     try:
         readonly_tools = {s.name for s in readonly.tool_specs()}
         # stop() is idempotent and exposed whenever backend supported_apis authorizes it.
         assert "cap_sdk__stop" in readonly_tools
-        for name in ("move_to_pose", "move_by_pose", "set_gripper", "start_global_scan"):
+        for name in (
+            "move_to_pose",
+            "move_by_pose",
+            "set_gripper",
+            "start_global_scan",
+            "observe_area",
+            "set_skillhand",
+        ):
             assert "cap_sdk__" + name not in readonly_tools
             assert not policy(readonly, f"result = pyrobot.{name}()")["ok"]
         assert not station.commands and not station.stopped.is_set()
@@ -377,7 +444,7 @@ def test_session_loss_is_sticky_and_health_is_passive(station, native):
         initial = client.get("/health").json()
         assert initial["service_ok"] and initial["ok"]
         assert initial["session_status"]["state"] == "last_success"
-        station.mode = "expired"
+        station.mode = "missing"
         failed = policy(native, "result = pyrobot.get_state('dual')")
         status = failed["session_status"]
         assert status["state"] == "invalid" and failed["motion_locked"]
@@ -411,19 +478,36 @@ def test_expired_session_stops_old_policy_without_phantom_calls(station, native)
 wrench = pyrobot.get_raw_wrench('dual')
 result = pyrobot.capture('head')""",
     )
-    assert not v["ok"] and v["backend_error"]["message"] == "No matching session"
+    assert not v["ok"] and v["backend_error"]["message"] == "Session expired"
     assert [c["tool"] for c in v["calls"]] == ["pyrobot.get_state"]
     assert not any("raw-wrench" in p or "capture" in p for _, p in station.paths)
 
 
-@pytest.mark.parametrize("method", ["get_state", "set_gripper", "stop"])
-def test_explicit_session_loss_all_paths(station, native, method):
-    station.mode = "expired"
+@pytest.mark.parametrize(
+    "mode,method,code,message",
+    [
+        ("expired", "get_state", "ROBOT_NOT_READY", "Session expired"),
+        ("missing", "set_gripper", "ROBOT_NOT_READY", "No matching session"),
+        ("missing", "stop", "MOTION_STATE_UNKNOWN", "No matching session"),
+        ("expired", "stop", "MOTION_STATE_UNKNOWN", "Session expired during operation"),
+        (
+            "expire_on_poll",
+            "set_gripper",
+            "MOTION_STATE_UNKNOWN",
+            "Session expired during operation",
+        ),
+    ],
+)
+def test_explicit_session_loss_all_paths(station, native, mode, method, code, message):
+    station.mode = mode
     args = {"get_state": "'left'", "set_gripper": "'open', 'left'", "stop": ""}[method]
     v = policy(native, f"result = pyrobot.{method}({args})")
     assert not v["ok"] and v["session_status"]["state"] == "invalid"
-    assert v["result"]["error"]["code"] == "ROBOT_NOT_READY"
-    assert v["motion_locked"]
+    assert v["result"]["error"] == v["backend_error"] == v["calls"][0]["error"]
+    assert v["backend_error"]["code"] == code
+    assert v["backend_error"]["message"] == v["session_status"]["message"] == message
+    assert v["motion_locked"] and "set_gripper" not in native.session.available()
+    assert len(station.commands) == int(mode == "expire_on_poll")
 
 
 @pytest.mark.parametrize("code", ["TIMEOUT", "ROBOT_NOT_READY", "CAPTURE_FAILED"])
@@ -435,6 +519,22 @@ def test_transient_error_does_not_invalidate_session(native, monkeypatch, code):
     assert v["session_status"]["error_code"] == code
     live = native.call("cap_sdk__get_capabilities").structuredContent
     assert live["ok"] and live["session_status"]["state"] == "last_success"
+
+
+def test_capability_snapshot_is_independent_of_policy(station, native):
+    value = policy(
+        native,
+        """caps = pyrobot.get_capabilities().data
+apis = caps.supported_apis
+apis += ['extra']
+joints = caps.joint_names['left']
+joints += ['j3']
+result = caps""",
+    )
+    assert value["result"]["supported_apis"][-1] == "extra"
+    cached = native.call("get_capability_graph").structuredContent["capabilities"]
+    assert cached["supported_apis"] == station.caps["supported_apis"]
+    assert cached["joint_names"] == station.caps["joint_names"]
 
 
 def test_record_types_match_sdk_and_nullable_depth(station, native):
@@ -638,6 +738,27 @@ def test_sdk_preflight(station, native, bad):
     assert not v["ok"] and not station.commands
 
 
+@pytest.mark.parametrize("name", ["true", "false", "null", "misspelled"])
+def test_unknown_result_name_precedes_motion(station, native, name):
+    code = f'g = pyrobot.set_gripper("open", "left")\nresult = {{"ok": {name}}}'
+    v = policy(native, code)
+    assert not v["ok"] and not v["calls"] and not station.commands
+    assert f"line 2: undefined name '{name}'" in v["error"]
+
+
+def test_pixel_indices_and_python_names(native):
+    v = policy(
+        native,
+        """
+y, x = np.indices((3, 4))
+valid = (x >= 2) & (y == 1)
+true = int(np.count_nonzero(valid))
+result = [true, True, False, None, "null", float(np.min(np.where(valid, x, np.inf)))]
+""",
+    )
+    assert v["ok"] and v["result"] == [2, True, False, None, "null", 2.0]
+
+
 def test_sdk_result_required_on_all_final_paths(station, native):
     branch = """if True:
     result = 1
@@ -658,8 +779,11 @@ else:
 def test_agent_policy_diagnostics(station, native):
     graph = native.call("get_capability_graph", {}).structuredContent["sdk_policy"]
     assert ".append()" in graph["syntax"]
+    assert "Runtime errors" in graph["syntax"]
     assert "pyrobot_sdk.types." not in json.dumps(graph)
     assert "bbox: BBox3D" in graph["methods"]["get_scene_point_cloud"]
+    assert "indices" in graph["numpy"]
+    assert "get_capability_graph.capabilities" in graph["methods"]["get_capabilities"]
     assert "pi" in graph["numpy"] and "linalg.norm" in graph["numpy"]
     for bad, hint in [
         ("d['x'] = 2", "index assignment"),
@@ -705,6 +829,7 @@ def test_native_stop_failure_and_unknown_motion_lock(station, native):
     station.mode = "stop_error"
     v = policy(native, "result = pyrobot.stop()")
     assert not v["ok"] and v["motion_locked"] and v["backend_error"]["details"] == {"id": 9}
+    assert v["session_status"]["state"] == "unknown"
     assert not policy(native, 'result=pyrobot.set_gripper("open","right")')["ok"]
     assert not station.commands
 
@@ -713,6 +838,7 @@ def test_native_stop_failure_and_unknown_motion_lock(station, native):
     try:
         v = policy(b, 'result = pyrobot.set_gripper("close","left")')
         assert v["backend_error"]["details"] == {"id": "abc"} and v["motion_locked"]
+        assert v["session_status"]["state"] == "unknown"
         assert not b.call(
             "cap_sdk__set_gripper", dict(action="open", arm="left")
         ).structuredContent["ok"]
@@ -739,7 +865,7 @@ def test_shutdown_stops_active_motion_only(station):
         assert station.stopped.is_set()
 
 
-def test_codex_image_mode_keeps_full_json_and_jpeg_per_request(station):
+def test_codex_image_mode_keeps_full_json_and_jpeg_per_request(station, monkeypatch):
     with TestClient(create_app(PyRobotSession(station.robot))) as client:
 
         def program(code, *, codex):
@@ -779,6 +905,18 @@ def test_codex_image_mode_keeps_full_json_and_jpeg_per_request(station):
         ordinary = program(code, codex=False)
         assert ordinary["structuredContent"] == json.loads(ordinary["content"][0]["text"])
         assert ordinary["content"][-1] == jpeg
+
+        # With no usable preview, even content-only clients get structured results.
+        station.mode = "no_scene"
+        monkeypatch.setattr("cap_harness.agent.mcp._encode_jpeg", Mock(side_effect=OSError("JPEG")))
+        failed = program(
+            "shot = pyrobot.capture('head')\nresult = pyrobot.get_scene_point_cloud()", codex=True
+        )
+        value = failed["structuredContent"]
+        assert len(failed["content"]) == 1 and value == json.loads(failed["content"][0]["text"])
+        assert failed["isError"] and value["preview_error"]
+        assert value["backend_error"] == value["result"]["error"] == value["calls"][1]["error"]
+        assert value["backend_error"]["code"] == "SCENE_NOT_AVAILABLE"
 
 
 def test_sdk_http_transport_all_direct_tools_and_examples(station):
@@ -1149,7 +1287,9 @@ def test_signal_stops_active_motion_releases_session_and_logs_failure(tmp_path, 
 def test_run_recorder_persists_artifacts(station, tmp_path):
     log_dir = tmp_path / "run1"
     with TestClient(create_app(PyRobotSession(station.robot), log_dir=log_dir)) as client:
-        run_dir = Path(client.get("/health").json()["log_dir"])
+        health = client.get("/health").json()
+        assert health["sdk_version"] == "0.1.0" and not health["g1_mujoco"]
+        run_dir = Path(health["log_dir"])
         assert run_dir.parent == log_dir
 
         def rpc(name, **params):
@@ -1172,7 +1312,8 @@ def test_run_recorder_persists_artifacts(station, tmp_path):
         ref = res["structuredContent"]["result"]["data"]["depth"]["ref"]
         rpc("cap_read_array", ref=ref, offset=0, length=16)
 
-    assert (run_dir / "session.json").is_file()
+    metadata = json.loads((run_dir / "session.json").read_text())
+    assert metadata["capabilities"]["sdk_version"] == health["sdk_version"]
     events = [json.loads(line) for line in (run_dir / "events.jsonl").read_text().splitlines()]
     assert [e["tool"] for e in events] == ["cap_run_program", "cap_read_array"]
     assert events[0]["session_status"]["state"] == "last_success"
@@ -1283,6 +1424,60 @@ def test_read_intervention_required_locks_motion(station, native, monkeypatch):
     assert not station.commands
 
 
+def test_rgb_archive_and_preview_keep_capture_pixels(station, tmp_path):
+    from PIL import Image
+
+    b = PyRobotBridge(PyRobotSession(station.robot), log_dir=tmp_path)
+    try:
+        preview = b.call("cap_sdk__capture", {"camera": "head"}).content[-1]
+        reply = b.call(
+            "cap_run_program",
+            {
+                "code": """shot = pyrobot.capture('head')
+pixels = shot.data.rgb
+pixels += 100
+result = pixels"""
+            },
+        )
+        assert reply.content[-1] == preview
+        assert_array(b, reply.structuredContent["result"], station.rgb + 100)
+        (path,) = b.recorder.images_dir.glob("0002_*.png")
+        with Image.open(path) as image:
+            np.testing.assert_array_equal(image, station.rgb)
+    finally:
+        b.arrays.close()
+
+
+def test_preview_failure_preserves_calls_and_remaining_images(station, tmp_path, monkeypatch):
+    from cap_harness.agent import mcp
+
+    encode = Mock(wraps=mcp._encode_jpeg, side_effect=[OSError("JPEG failed"), DEFAULT])
+    monkeypatch.setattr(mcp, "_encode_jpeg", encode)
+    b = PyRobotBridge(PyRobotSession(station.robot, allow_motion=True), log_dir=tmp_path)
+    try:
+        reply = b.call(
+            "cap_run_program",
+            {
+                "code": """action = pyrobot.set_gripper(0.031, 'left')
+first = pyrobot.capture('head')
+second = pyrobot.capture('head')
+result = [action, first, second]"""
+            },
+        )
+        value = reply.structuredContent
+        assert value == json.loads(reply.content[0].text)
+        assert value["ok"] and not reply.isError and not value["motion_locked"]
+        assert len(station.commands) == 1 and value["result"][0]["success"]
+        assert len(value["calls"]) == 3 and all(c["ok"] for c in value["calls"])
+        assert value["preview_error"] == {"head (call 2, t=1)": "OSError: JPEG failed"}
+        assert "call 3" in reply.content[1].text and reply.content[2].type == "image"
+        event = json.loads(b.recorder.events_path.read_text())
+        assert event["preview_error"] == value["preview_error"] and len(event["image_files"]) == 2
+        assert_array(b, value["result"][1]["data"]["rgb"], station.rgb)
+    finally:
+        b.arrays.close()
+
+
 def test_recorder_and_array_io_failure_isolation(station, tmp_path):
     # 1. Debug log write failure must not override a successful gripper motion.
     b = PyRobotBridge(PyRobotSession(station.robot, allow_motion=True), log_dir=tmp_path / "log-io")
@@ -1319,3 +1514,144 @@ def test_recorder_and_array_io_failure_isolation(station, tmp_path):
         assert all(c["ok"] for c in reply2["calls"])
     finally:
         b2.arrays.close()
+
+
+def test_active_observation(station, native):
+    station.caps["supported_apis"].append("observe_area")
+    station.caps["cameras"][0].update(name="left_wrist", active_observation=True)
+    assert policy(native, "result = pyrobot.get_capabilities()")["ok"]
+    graph = native.call("get_capability_graph").structuredContent["sdk_policy"]
+    assert "Observation.camera_pose" in graph["methods"]["observe_area"]
+    direct = native.call(
+        "cap_sdk__observe_area",
+        {
+            "camera": "left_wrist",
+            "duration_s": 1.5,
+            "camera_pose": station.pose,
+        },
+    )
+    assert not direct.isError, direct
+    assert any(block.type == "image" for block in direct.content)
+    frame = direct.structuredContent["result"]["data"]
+    assert frame["camera"] == "left_wrist" and frame["camera_pose"] == station.pose
+    assert_array(native, frame["depth"], station.depth)
+    assert_array(native, frame["rgb"], station.rgb)
+    assert station.commands == [dict(camera="left_wrist", duration_s=1.5, camera_pose=station.pose)]
+    reply = native.call(
+        "cap_run_program",
+        dict(
+            code="""shot = pyrobot.observe_area(
+    "left_wrist", 2, target_point=Vec3(0.1, 0.2, 0.3), azimuth=0, elevation=0.2, distance=0.4, roll=-0.1)
+result = shot"""
+        ),
+    )
+    assert not reply.isError, reply
+    assert any(block.type == "image" for block in reply.content)
+    assert station.commands[-1] == dict(
+        camera="left_wrist",
+        duration_s=2,
+        target_point=dict(x=0.1, y=0.2, z=0.3),
+        azimuth=0,
+        elevation=0.2,
+        distance=0.4,
+        roll=-0.1,
+    )
+    assert len(station.observations) == 2
+    for path in station.observations:
+        assert station.paths.count(("GET", path)) == 1
+    assert ("POST", "/robot/capture") not in station.paths
+    station.mode = "unknown"
+    failed = policy(
+        native, 'result=pyrobot.observe_area("left_wrist",1,camera_pose=Pose6D(0,0,0,0,0,0,1))'
+    )
+    assert failed["backend_error"]["code"] == "MOTION_STATE_UNKNOWN"
+    assert failed["motion_locked"] and len(station.commands) == 3
+    assert ("GET", list(station.observations)[-1]) not in station.paths
+
+
+def test_gripper_dual_broadcast_and_s6_feedback(station):
+    station.caps["robot_model"] = "agibot_g1"
+    station.ratios = {"left": 1.0, "right": None}
+    with TestClient(create_app(PyRobotSession(station.robot, allow_motion=True))) as client:
+
+        def tool(name, **args):
+            r = client.post(
+                "/mcp/",
+                headers={"accept": "application/json, text/event-stream"},
+                json=dict(
+                    jsonrpc="2.0", id=1, method="tools/call", params=dict(name=name, arguments=args)
+                ),
+            )
+            reply = r.json()["result"]
+            assert not reply.get("isError"), reply
+            return reply["structuredContent"]["result"]
+
+        assert tool("cap_sdk__get_state", arm="right")["data"]["opening_ratio"] is None
+        action = ["close", {"opening_ratio": 0.7}]
+        assert tool("cap_sdk__set_gripper", arm="dual", action=action)["success"]
+        assert station.commands[-1]["action"] == action
+        assert tool(
+            "cap_run_program",
+            code="""s=pyrobot.get_state('dual')
+result=[s.data[0].opening_ratio,s.data[1].opening_ratio,s.data[1].gripper_width]""",
+        ) == [0.0, 0.7, None]
+        assert tool(
+            "cap_run_program", code="""result=pyrobot.set_gripper({'opening_ratio':0.25},'left')"""
+        )["success"]
+        assert station.commands[-1]["action"] == {"opening_ratio": 0.25}
+        for action in ("open", "close"):
+            assert tool("cap_sdk__set_gripper", action=action, arm="dual")["success"]
+            assert station.commands[-1]["action"] == [action, action]
+
+
+def test_mujoco_extensions(station):
+    from cap_harness.pyrobot import server
+
+    station.caps["robot_model"] = "agibot_g1"
+    station.caps["supported_apis"].append("observe_area")
+    real = PyRobotSession(station.robot, allow_motion=True)
+    assert not {"get_skillhand", "set_skillhand"} & real.available()
+    for name in ("get_skillhand", "set_skillhand"):
+        with pytest.raises(ValueError, match="unavailable"):
+            real.invoke(name)
+    station.bootstrap = {"selected_robot_id": "agibot_g1", "simulation_engine": "mujoco"}
+    server._verify_g1_mujoco(station.url, 2)
+    session = PyRobotSession(station.robot, g1_mujoco=True)
+    assert "get_skillhand" in session.available()
+    assert "set_skillhand" not in session.available()
+    assert "get_skillhand" not in session.caps.supported_apis
+    session = PyRobotSession(station.robot, g1_mujoco=True, allow_motion=True)
+    b = PyRobotBridge(session)
+    try:
+        assert set(
+            b.call("get_capability_graph").structuredContent["sdk_policy"]["methods"]
+        ) == set(METHODS)
+        angles = {"left": [0.1, 0.2, 0.3, 0.4, 0.5, 0.6], "right": [0.0] * 6}
+        assert b.call("cap_sdk__set_skillhand", dict(targets=angles)).structuredContent["ok"]
+        assert station.commands == [dict(targets=angles, duration_s=1.0)]
+        assert policy(b, "result=pyrobot.get_skillhand()")["result"]["data"] == angles
+        assert policy(b, "result=pyrobot.set_skillhand({'right':[1,2,3,4,5,6]},0.8)")["ok"]
+        assert b.call("cap_sdk__get_skillhand", {}).structuredContent["result"]["data"][
+            "right"
+        ] == [1, 2, 3, 4, 5, 6]
+        station.caps["supported_apis"].remove("stop")
+        assert policy(b, "result=pyrobot.get_capabilities()")["ok"]
+        assert "set_skillhand" not in session.available()
+        station.caps["robot_model"] = "ubt_cruzr_s2"
+        with pytest.raises(ValueError, match="unexpected robot model"):
+            session.invoke("get_capabilities")
+        assert session.halted.is_set()
+    finally:
+        b.arrays.close()
+
+
+@pytest.mark.parametrize("engine,model", [("real", "agibot_g1"), ("mujoco", "ubt_cruzr_s2")])
+def test_mujoco_reject_before_session(station, monkeypatch, engine, model):
+    from cap_harness.pyrobot import server
+
+    station.bootstrap = {"simulation_engine": engine, "selected_robot_id": model}
+    monkeypatch.setattr(sys, "argv", ["server", "--backend-url", station.url, "--g1-mujoco"])
+    with pytest.raises(SystemExit, match="2"):
+        server.main()
+    assert station.paths.count(("POST", "/session")) == 1
+    assert not station.commands

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import asdict, fields, is_dataclass
 from datetime import datetime, timezone
 from functools import lru_cache
+from importlib.metadata import version
 import inspect
 import sys
 import threading
@@ -12,9 +14,21 @@ import threading
 from pydantic import ConfigDict, create_model
 import pyrobot_sdk as sdk
 
+SDK_VERSION = version("pyrobot-sdk")
+# The backend reports lost sessions differently on operation status and stop.
+_SESSION_REJECTIONS = {
+    ("ROBOT_NOT_READY", "Session closed"),
+    ("ROBOT_NOT_READY", "Session expired"),
+    ("ROBOT_NOT_READY", "No matching session"),
+    ("MOTION_STATE_UNKNOWN", "Session expired during operation"),
+    ("MOTION_STATE_UNKNOWN", "No matching session"),
+}
+MUJOCO_EXTENSIONS = frozenset({"get_skillhand", "set_skillhand"})
 METHODS = {
-    "get_capabilities": "Live robot model, supported_apis, cameras, arms, limits and link names.",
-    "get_state": "Joint positions, ee_pose (base_link XYZW), gripper_width (m), timestamp.",
+    "get_capabilities": "Live SDK RobotCapabilities. Read g1_mujoco, motion_enabled and "
+    "motion_locked from get_capability_graph.capabilities only.",
+    "get_state": "Joint positions, ee_pose (base_link XYZW), timestamp. Optional "
+    "gripper_width (S2 metres) and opening_ratio (S6, 0 closed to 1 open).",
     "get_raw_wrench": "Raw force, torque, frame_id and optional timestamp. No compensation.",
     "capture": "RGB uint8 HxWx3, aligned optional depth float32 metres (NaN invalid), "
     "optional intrinsics and camera_pose, camera and timestamp.",
@@ -24,11 +38,28 @@ METHODS = {
     "stop": "Stop via this Robot. Interrupts any other running policy's subsequent motions.",
     "move_to_pose": "Motion. Absolute Pose6D in base_link (m, XYZW), positive duration_s.",
     "move_by_pose": "Motion. DeltaPose6D in base_link (m, rotation vector rad). Repeats add up.",
-    "set_gripper": "Motion. 'open', 'close' or width in metres. Default duration_s=1.",
-    "start_global_scan": "Motion of waist and head. Optional angular ranges/steps in radians. "
+    "set_gripper": "Motion. 'open', 'close', S2 width (m) or S6 {'opening_ratio': 0.5} "
+    "(0 closed to 1 open). Only 'open' and 'close' broadcast to both hands for dual.",
+    "observe_area": "Arm motion, then a new Observation as in capture. Check camera "
+    "active_observation. For a relative view, offset that camera's Observation.camera_pose "
+    "in base_link, never ArmState.ee_pose. Supply camera_pose OR target_point (Vec3), "
+    "azimuth and elevation (rad), optional distance (m) and roll (rad). No automatic return.",
+    "get_skillhand": "G1 MuJoCo only. Dictionary of S6 hand joint feedback (rad).",
+    "set_skillhand": "G1 MuJoCo finger motion. Map left and/or right to six angles in radians "
+    "(thumb flexion, index, middle, ring, little, thumb rotation).",
+    "start_global_scan": "May move waist and head. Optional angular ranges/steps in radians. "
     "Keep base stationary. Check success before reading cloud. Failure may leave old scene.",
 }
-MOTIONS = frozenset({"move_to_pose", "move_by_pose", "set_gripper", "start_global_scan"})
+MOTIONS = frozenset(
+    {
+        "move_to_pose",
+        "move_by_pose",
+        "set_gripper",
+        "start_global_scan",
+        "observe_area",
+        "set_skillhand",
+    }
+)
 CONSTRUCTORS = {cls.__name__: cls for cls in (sdk.Pose6D, sdk.DeltaPose6D, sdk.Vec3, sdk.BBox3D)}
 RECORD_TYPES = {
     name: {
@@ -75,7 +106,7 @@ def description(name: str) -> str:
     signature, _, _ = binding(name)
     text = f"pyrobot.{name}{policy_signature(signature)}  {METHODS[name]}"
     if "arm" in signature.parameters:
-        text += " arm='left'/'right'/'dual'. For dual use [left, right], no broadcasting."
+        text += " arm='left'/'right'/'dual'. Dual lists use [left, right]."
     return text
 
 
@@ -92,10 +123,12 @@ class PyRobotSession:
         *,
         allow_motion: bool = False,
         expected_model: str | None = None,
+        g1_mujoco: bool = False,
     ):
         self.robot = robot
         self.allow_motion = allow_motion
         self.expected_model = expected_model or None
+        self.g1_mujoco = g1_mujoco
         self.halted = threading.Event()
         self.stop_lock = threading.Lock()
         self._state_lock = threading.Lock()
@@ -134,21 +167,24 @@ class PyRobotSession:
                 status["error_code"] = error.code
                 if error.code == "INTERVENTION_REQUIRED":
                     self.halted.set()
-                elif error.code == "ROBOT_NOT_READY" and error.message in (
-                    "No matching session",
-                    "Session closed",
-                ):
+                elif (error.code, error.message) in _SESSION_REJECTIONS:
                     status.update(state="invalid", message=error.message)
                     self.halted.set()
             self._status = status
 
     def refresh(self, caps: sdk.RobotCapabilities) -> None:
-        if self.expected_model and caps.robot_model != self.expected_model:
+        if (self.expected_model and caps.robot_model != self.expected_model) or (
+            self.g1_mujoco and caps.robot_model != "agibot_g1"
+        ):
             self.halted.set()
             raise ValueError(f"unexpected robot model {caps.robot_model!r}")
         with self._state_lock:
-            self.caps = caps
-            self.apis = frozenset(caps.supported_apis)
+            # The policy keeps the SDK object and may mutate its nested lists.
+            self.caps = deepcopy(caps)
+            # The SDK lists standard APIs only. Never infer simulation from the model ID.
+            self.apis = frozenset(caps.supported_apis) - MUJOCO_EXTENSIONS
+            if self.g1_mujoco:
+                self.apis |= MUJOCO_EXTENSIONS
 
     def available(self) -> set[str]:
         with self._state_lock:
@@ -168,6 +204,8 @@ class PyRobotSession:
             caps = self.caps
         return {
             **asdict(caps),
+            "sdk_version": SDK_VERSION,
+            "g1_mujoco": self.g1_mujoco,
             "motion_enabled": bool(MOTIONS & self.available()),
             "motion_locked": self.halted.is_set(),
         }
@@ -317,7 +355,9 @@ class Invocation:
         trace["ok"] = result.success
         if not result.success:
             trace["error"] = asdict(result.error)
-        elif name == "capture" and result.data.rgb.size:
+        elif name in ("capture", "observe_area") and result.data.rgb.size:
             frame = result.data
-            self.frames[f"{frame.camera} (call {len(self.calls)}, t={frame.timestamp})"] = frame.rgb
+            # Snapshot the preview and PNG before policy-side in-place operations.
+            label = f"{frame.camera} (call {len(self.calls)}, t={frame.timestamp})"
+            self.frames[label] = frame.rgb.copy()
         return result
