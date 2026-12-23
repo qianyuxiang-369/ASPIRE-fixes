@@ -32,6 +32,7 @@ NUMPY = {
         "deg2rad",
         "dot",
         "eye",
+        "indices",
         "isfinite",
         "isnan",
         "max",
@@ -64,7 +65,7 @@ NUMPY_DTYPES = {
     for name in ("float32", "float64", "int32", "int64", "uint8", "uint16", "bool_")
 }
 NUMPY.update(NUMPY_DTYPES)
-NUMPY_CONSTANTS = {"pi": np.pi, "nan": np.nan}
+NUMPY_CONSTANTS = {"pi": np.pi, "nan": np.nan, "inf": np.inf}
 NUMPY_LINALG = {"det": np.linalg.det, "inv": np.linalg.inv, "norm": np.linalg.norm}
 BUILTINS = {
     f.__name__: f
@@ -168,12 +169,22 @@ def _validate(code, methods, reserved, *, allow_motion: bool = True):
     )
     functions = {**BUILTINS, **CONSTRUCTORS, "range": range, "load_array": None}
     calls = {id(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
+    # Reject unbound names before side effects. Branch-dependent assignments remain runtime checks.
+    assigned = {
+        n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
+    }
     for node in ast.walk(tree):
         if not isinstance(node, SYNTAX):
             raise ValueError(f"unsupported syntax {type(node).__name__}")
         if isinstance(node, ast.Name):
             if node.id.startswith("_") or (isinstance(node.ctx, ast.Store) and node.id in reserved):
                 raise ValueError("private or reserved variable")
+            if node.id not in reserved and node.id not in assigned:
+                hint = {"true": "True", "false": "False", "null": "None"}.get(node.id)
+                raise ValueError(
+                    f"line {node.lineno}: undefined name {node.id!r}"
+                    + (f", use Python {hint}" if hint else "")
+                )
         if isinstance(node, ast.Constant) and isinstance(node.value, float):
             if not math.isfinite(node.value):
                 raise ValueError("nonfinite literal")
