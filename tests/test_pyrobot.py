@@ -127,6 +127,10 @@ def station():
                     )
                 elif path == "/robot/capabilities":
                     data = caps
+                elif path == "/scene/station" and self.command == "GET":
+                    data = getattr(s, "workcell", None)
+                    if data is None:
+                        error = dict(code="NOT_FOUND", message="No station")
                 elif path.startswith("/robot/state?"):
                     if s.mode != "stale":
                         s.stamp += 1
@@ -337,7 +341,7 @@ def test_all_sdk_methods_and_permissions(station, native):
         if not n.startswith("_") and n != "close"
     }
     graph = native.call("get_capability_graph").structuredContent
-    assert len(public) == 13 and set(METHODS) == public
+    assert set(METHODS) == public
     for name in public:
         signature = inspect.signature(getattr(sdk.Robot, name))
         assert binding(name)[0] == signature.replace(
@@ -345,6 +349,7 @@ def test_all_sdk_methods_and_permissions(station, native):
         )
     # A backend with the original 10 methods does not acquire new permissions on upgrade.
     assert set(graph["sdk_policy"]["methods"]) == public - {
+        "get_station",
         "get_skillhand",
         "set_skillhand",
         "observe_area",
@@ -1735,8 +1740,8 @@ def test_mujoco_extensions(station):
     station.caps["robot_model"] = "agibot_g1"
     station.caps["supported_apis"].append("observe_area")
     real = PyRobotSession(station.robot, allow_motion=True)
-    assert not {"get_skillhand", "set_skillhand"} & real.available()
-    for name in ("get_skillhand", "set_skillhand"):
+    assert not {"get_skillhand", "set_skillhand", "get_station"} & real.available()
+    for name in ("get_skillhand", "set_skillhand", "get_station"):
         with pytest.raises(ValueError, match="unavailable"):
             real.invoke(name)
     station.bootstrap = {"selected_robot_id": "agibot_g1", "simulation_engine": "mujoco"}
@@ -1750,7 +1755,7 @@ def test_mujoco_extensions(station):
     try:
         assert set(
             b.call("get_capability_graph").structuredContent["sdk_policy"]["methods"]
-        ) == set(METHODS)
+        ) == set(METHODS) - {"get_station"}
         angles = {"left": [0.1, 0.2, 0.3, 0.4, 0.5, 0.6], "right": [0.0] * 6}
         assert b.call("cap_sdk__set_skillhand", dict(targets=angles)).structuredContent["ok"]
         assert station.commands == [dict(targets=angles, duration_s=1.0)]
@@ -1768,6 +1773,38 @@ def test_mujoco_extensions(station):
         assert session.halted.is_set()
     finally:
         b.arrays.close()
+
+
+def test_station_feedback_is_opt_in_and_read_only(station):
+    station.caps["robot_model"] = "agibot_g1"
+    with pytest.raises(ValueError, match="G1 MuJoCo"):
+        PyRobotSession(station.robot, enable_station=True)
+    default = PyRobotSession(station.robot, g1_mujoco=True)
+    assert "get_station" not in default.available()
+    assert ("GET", "/scene/station") not in station.paths
+    with pytest.raises(RuntimeError, match="Station unavailable"):
+        PyRobotSession(station.robot, g1_mujoco=True, enable_station=True)
+
+    station.workcell = dict(scene="flat60", position=[0.23, 0.1, 0.6], held=False, stable_s=0.0)
+    session = PyRobotSession(station.robot, g1_mujoco=True, enable_station=True)
+    bridge = PyRobotBridge(session)
+    try:
+        assert not session.capabilities_summary()["motion_enabled"]
+        assert "get_station" not in session.caps.supported_apis
+        assert (
+            "cap_sdk__get_station" in bridge.call("get_capability_graph").structuredContent["tools"]
+        )
+        station.workcell["held"] = True
+        assert (
+            bridge.call("cap_sdk__get_station").structuredContent["result"]["data"]
+            == station.workcell
+        )
+        station.workcell["stable_s"] = 0.2345
+        r = policy(bridge, "pyrobot.get_capabilities()\nresult = pyrobot.get_station()")
+        assert r["ok"] and r["result"]["data"] == station.workcell
+        assert not station.commands
+    finally:
+        bridge.arrays.close()
 
 
 @pytest.mark.parametrize("engine,model", [("real", "agibot_g1"), ("mujoco", "ubt_cruzr_s2")])

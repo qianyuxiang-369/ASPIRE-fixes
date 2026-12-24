@@ -4,7 +4,7 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 wheel="${1:-$root/third_party/机器人统一接口/sdk/current/pyrobot_sdk-0.1.0-py3-none-any.whl}"
 wheel="$(realpath "$wheel")"
-printf '%s  %s\n' 'ebe98355bff071f28f6209fb71a5c23833cd1b4095965cfd4b34aef8a21d400d' "$wheel" | sha256sum -c -
+printf '%s  %s\n' '7a3e5467eee32413979c51e94cb828b570e247a0ead5505350112698ca622b8b' "$wheel" | sha256sum -c -
 cd "$root"
 unset PYTHONPATH PYTHONHOME VIRTUAL_ENV
 export UV_PROJECT_ENVIRONMENT="$root/.venv-pyrobot"

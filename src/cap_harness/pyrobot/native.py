@@ -23,7 +23,7 @@ _SESSION_REJECTIONS = {
     ("MOTION_STATE_UNKNOWN", "Session expired during operation"),
     ("MOTION_STATE_UNKNOWN", "No matching session"),
 }
-MUJOCO_EXTENSIONS = frozenset({"get_skillhand", "set_skillhand"})
+MUJOCO_EXTENSIONS = frozenset({"get_skillhand", "set_skillhand", "get_station"})
 METHODS = {
     "get_capabilities": "Live SDK RobotCapabilities. Read g1_mujoco, motion_enabled and "
     "motion_locked from get_capability_graph.capabilities only.",
@@ -46,6 +46,8 @@ METHODS = {
     "active_observation. For a relative view, offset that camera's Observation.camera_pose "
     "in base_link, never ArmState.ee_pose. Supply camera_pose OR target_point (Vec3), "
     "azimuth and elevation (rad), optional distance (m) and roll (rad). No automatic return.",
+    "get_station": "G1 MuJoCo station feedback. Simulator ground truth: scene, source, "
+    "position, target (base_link metres), held, lift, transfer, place and stable_s.",
     "get_skillhand": "G1 MuJoCo only. Dictionary of S6 hand joint feedback (rad).",
     "set_skillhand": "G1 MuJoCo. Only for specified finger poses. Joint angles cannot verify "
     "grasp extent. Map left and/or right to six angles in radians "
@@ -127,11 +129,17 @@ class PyRobotSession:
         allow_motion: bool = False,
         expected_model: str | None = None,
         g1_mujoco: bool = False,
+        enable_station: bool = False,
     ):
+        if enable_station and not g1_mujoco:
+            raise ValueError("Station feedback requires G1 MuJoCo")
         self.robot = robot
         self.allow_motion = allow_motion
         self.expected_model = expected_model or None
         self.g1_mujoco = g1_mujoco
+        self._extensions = (
+            MUJOCO_EXTENSIONS if enable_station else MUJOCO_EXTENSIONS - {"get_station"}
+        )
         self.halted = threading.Event()
         self.stop_lock = threading.Lock()
         self._state_lock = threading.Lock()
@@ -148,6 +156,13 @@ class PyRobotSession:
         self._status = {}
         self._observe(initial)
         self.refresh(initial.data)
+        if enable_station:
+            # The optional station route is absent from the standard capability list.
+            probe = robot.get_station()
+            if not probe.success:
+                raise RuntimeError(
+                    f"Station unavailable: {probe.error.code}: {probe.error.message}"
+                )
 
     @property
     def session_status(self) -> dict:
@@ -187,7 +202,7 @@ class PyRobotSession:
             # The SDK lists standard APIs only. Never infer simulation from the model ID.
             self.apis = frozenset(caps.supported_apis) - MUJOCO_EXTENSIONS
             if self.g1_mujoco:
-                self.apis |= MUJOCO_EXTENSIONS
+                self.apis |= self._extensions
 
     def available(self) -> set[str]:
         with self._state_lock:

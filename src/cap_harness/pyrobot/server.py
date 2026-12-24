@@ -395,6 +395,11 @@ def main():
         action="store_true",
         help="Verify the G1 MuJoCo backend and enable its separate skillhand extensions",
     )
+    parser.add_argument(
+        "--enable-station",
+        action="store_true",
+        help="Expose simulator ground truth via get_station (requires --g1-mujoco and a station)",
+    )
     parser.add_argument("--port", type=int, default=8223)
     parser.add_argument(
         "--allow-motion",
@@ -408,6 +413,8 @@ def main():
         help="Optional directory to persist policies, MCP events, RGB PNGs and raw .npy arrays",
     )
     args = parser.parse_args()
+    if args.enable_station and not args.g1_mujoco:
+        parser.error("--enable-station requires --g1-mujoco")
     if args.g1_mujoco:
         try:
             _verify_g1_mujoco(args.backend_url, args.timeout_s)
@@ -419,6 +426,7 @@ def main():
             allow_motion=args.allow_motion,
             expected_model=args.expected_model,
             g1_mujoco=args.g1_mujoco,
+            enable_station=args.enable_station,
         )
         run_server(
             session,
