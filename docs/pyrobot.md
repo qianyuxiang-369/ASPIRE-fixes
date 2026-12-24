@@ -298,6 +298,8 @@ uv --no-config pip install --python .venv-pyrobot-mujoco/bin/python \
 uv --no-config pip check --python .venv-pyrobot-mujoco/bin/python
 ```
 
+SDK 的 `examples/G1-swap/run.py` 仍可独立运行。通过 Backend 和 MCP 使用双罐场景时，另见 [G1-swap 实验](pyrobot-g1-swap.md)。它需要 SDK 仓库中的可选示例扩展，仅安装原始 SDK 包不会包含该扩展。
+
 确认 18093、18094 和 18223 端口空闲。以下各终端均从 ASPIRE 根目录启动。第一个终端启动 G1 本机运动学求解器。
 
 ```bash
