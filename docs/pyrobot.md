@@ -336,6 +336,31 @@ ASPIRE_PYROBOT_PROVIDER=codex ASPIRE_PYROBOT_PORT=18223 \
 
 S6 灵巧手默认张开时，仿真反馈值直接写回可能因浮点尾差被拒绝。详见 [G1 手部反馈回写复现说明](pyrobot_g1_hand_roundtrip.md)。
 
+### 可选的 G1 仿真录像
+
+只在仿真环境安装编码依赖。不开录像时沿用原启动命令，不需要安装。
+
+```bash
+uv --no-config pip install --python .venv-pyrobot-mujoco/bin/python 'imageio[ffmpeg]>=2.34'
+```
+
+在第二个终端任选一条替换仿真启动命令。其他终端保持原样。
+
+```bash
+scripts/start_pyrobot_g1_mujoco.sh --video-dir outputs/pyrobot-video
+G1_SCENE=flat60 scripts/start_pyrobot_g1_mujoco.sh --video-dir outputs/pyrobot-video
+```
+
+每次启动打印独立的 `run-*` 目录。一段录像覆盖该后端进程内的所有策略。任务完成后先关闭 Agent 和 ASPIRE，在仿真终端按一次 Ctrl+C，等待 `Video rendering` 打印完成。默认输出 `media/videos/overview.mp4`（1280×720、20 fps），帧数见 `media/video-index.json`。也可指定 `--fps` 和 `--cameras overview head left_wrist right_wrist` 或 `--cameras all`。多视角分别输出 MP4。
+
+运行期间约每 10 ms 在仿真事件循环读取关节和自由物体位姿，写入 `media/states.jsonl`。退出后按最近采样帧重建画面。普通 G1 使用动作期间的实际时间，Flat60 使用仿真时间，省略 Agent 等待。同步物理步进或渲染阻塞期间可能缺帧。录像适合复盘动作，精确时延和接触结果请查看实验日志及工位反馈。
+
+无需重新执行策略即可更换视角。将下方路径换成启动时打印的目录。重渲染根据 `media/simulation.json` 恢复场景并检查后端版本，结果写入独立的 `render-*/media`，保留原录像。
+
+```bash
+scripts/start_pyrobot_g1_mujoco.sh --render outputs/pyrobot-video/run-XXXX --cameras all --fps 5
+```
+
 ### Flat60 桌面工位
 
 沿用上面的独立环境和本机端口。每轮从新启动的仿真后端开始。

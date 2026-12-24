@@ -12,6 +12,19 @@ esac
 build=$(mktemp -d /tmp/aspire-g1-mujoco.XXXXXXXX)
 trap 'rm -rf -- "$build"' EXIT
 git -C "$vendor/repos/pyrobotool_backend" archive "$commit" | tar -x -C "$build"
-env -i PATH=/usr/bin:/bin HOME="$HOME" PYTHONPATH="$build/src:$build/third_party" \
+entry="$build/scripts/g1_mujoco.py"
+if (( $# )); then
+    entry="$root/scripts/pyrobot_g1_video.py"
+fi
+# Isolate the child from terminal Ctrl+C. Forward one signal and wait for
+# offline rendering before deleting the simulation assets.
+env -i PATH=/usr/bin:/bin HOME="$HOME" PYTHONPATH="$build:$build/src:$build/third_party" \
     NO_PROXY=127.0.0.1,localhost MUJOCO_GL=egl OPENBLAS_NUM_THREADS=1 G1_SCENE="${G1_SCENE:-}" \
-    "$root/.venv-pyrobot-mujoco/bin/python" -B "$build/scripts/g1_mujoco.py"
+    G1_REVISION="$commit" setsid "$root/.venv-pyrobot-mujoco/bin/python" -B "$entry" "$@" &
+pid=$!
+trap 'kill -TERM "$pid" 2>/dev/null || true' TERM INT
+wait "$pid" || {
+    rc=$?
+    kill -0 "$pid" 2>/dev/null || exit "$rc"
+    wait "$pid"
+}
