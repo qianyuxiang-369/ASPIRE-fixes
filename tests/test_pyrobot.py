@@ -869,6 +869,9 @@ def test_agent_policy_diagnostics(station, native):
     assert "indices" in graph["numpy"]
     assert "get_capability_graph.capabilities" in graph["methods"]["get_capabilities"]
     assert "pi" in graph["numpy"] and "linalg.norm" in graph["numpy"]
+    rejected = policy(native, "result = list(i for i in range(2))")
+    assert "GeneratorExp" in rejected["error"] and "range loop" in rejected["error"]
+    assert policy(native, "result = list(np.asarray([1, 2])[:])")["result"] == [1, 2]
     for bad, hint in [
         ("d['x'] = 2", "index assignment"),
         ("d['x'] += 2", "variables"),
@@ -1510,6 +1513,26 @@ def test_read_intervention_required_locks_motion(station, native, monkeypatch):
     assert not station.commands
 
 
+@pytest.mark.parametrize("width,height", [(1280, 800), (641, 1025), (32, 24)])
+def test_preview_uses_original_pixel_grid(station, native, width, height):
+    from io import BytesIO
+
+    from PIL import Image
+
+    station.intrinsics.update(width=width, height=height)
+    station.rgb = np.arange(height * width * 3, dtype=np.uint8).reshape(height, width, 3)
+    station.depth = np.arange(height * width, dtype=np.float32).reshape(height, width)
+    reply = native.call("cap_sdk__capture", {"camera": "head"})
+    _, label, jpeg = reply.content
+    assert f"camera: head (call 1, t=1) | original {width}x{height}" in label.text
+    with Image.open(BytesIO(base64.b64decode(jpeg.data))) as image:
+        image.load()
+        assert image.size == (width, height)
+    obs = native.arrays.load_observation(reply.structuredContent["result"]["data"]["rgb"]["ref"])
+    assert obs.rgb.tobytes() == station.rgb.tobytes()
+    assert obs.depth.tobytes() == station.depth.tobytes()
+
+
 def test_rgb_archive_and_preview_keep_capture_pixels(station, tmp_path):
     from PIL import Image
 
@@ -1653,6 +1676,22 @@ result = shot"""
     assert failed["backend_error"]["code"] == "MOTION_STATE_UNKNOWN"
     assert failed["motion_locked"] and len(station.commands) == 3
     assert ("GET", list(station.observations)[-1]) not in station.paths
+
+
+@pytest.mark.parametrize(
+    "initial,mode,expected", [(1.0, "normal", 0.35), (1.0, "skipped", 1.0), (None, "skipped", None)]
+)
+def test_command_success_preserves_measured_opening(station, native, initial, mode, expected):
+    station.ratios = {"right": initial}
+    station.mode = mode
+    value = policy(
+        native,
+        """command = pyrobot.set_gripper({'opening_ratio': 0.35}, 'right')
+state = pyrobot.get_state('right')
+result = [command.success, state.data.opening_ratio]""",
+    )
+    assert value["ok"] and value["result"] == [True, expected]
+    assert len(station.commands) == 1
 
 
 def test_gripper_dual_broadcast_and_s6_feedback(station):

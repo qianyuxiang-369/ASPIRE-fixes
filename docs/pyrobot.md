@@ -2,6 +2,10 @@
 
 PyRobot 服务持有一个独占的 `pyrobot_sdk.Robot` 会话，在本机无损提供 MCP 工具。策略通过 `cap_run_program(code=...)` 或直接工具 `cap_sdk__<方法名>` 调用 `pyrobot-sdk 0.1.0` 的 11 个标准接口及 2 个 G1 MuJoCo 扩展，不改写坐标系、单位、四元数顺序或夹爪开度，不附加客户端限幅或隐式复检。标准接口受本次会话的 `supported_apis` 和运动权限约束。仿真扩展见下文。
 
+## B4.3 实验基线
+
+标签 `pyrobot-b4.3` 固定了 `src/cap_harness/pyrobot/` 中的适配层、工具说明和策略执行规则，以及 `scripts/start_pyrobot_agent.sh` 中的基础提示词。复现实验时记录 Git 提交、模型、启动方式与下表中的依赖版本。新任务的目标、参考答案和评分阈值留在实验侧。基线不包含第三方软件包、模型权重或本机配置。
+
 ## 首次安装
 
 仓库不分发第三方 SDK 和后端。新机器需先安装 `uv`，并向后端提供方获取 `pyrobot_sdk-0.1.0-py3-none-any.whl`。在仓库根目录运行以下命令，将示例路径换成本地 wheel 的实际路径。
@@ -180,13 +184,13 @@ result = {"capture": shot, "median_m": median_m}
 
 ### 原始数组与多帧数据
 
-策略内的 `rgb`、`depth`、`xyz` 均为 SDK 返回的原始 NumPy 数组。MCP 为每次成功的 `capture` 或 `observe_area` 附带相机名、调用序号和时间戳标注的 JPEG 预览（最长边 960 像素，仅供视觉预览，不影响原始坐标和内参）。
+策略内的 `rgb`、`depth`、`xyz` 均为 SDK 返回的原始 NumPy 数组。MCP 为每次成功的 `capture` 或 `observe_area` 附带相机名、调用序号、时间戳和原图宽×高标注的等尺寸 JPEG 预览。JPEG 有损，颜色和深度测量使用原始数组。
 
 某帧 JPEG 编码失败时，回复和事件日志中的 `preview_error` 按帧标签记录原因。其余帧仍可预览，`ok`、SDK 原始结果、数组引用和调用记录保持不变。不可根据缺少预览推断动作失败。
 
 Codex CLI 0.177.4 在同时收到 `structuredContent` 和图像块时可能只转发结构化字段。启动器通过 `X-ASPIRE-Image-Mode: content` 请求兼容模式。仅含图回复省略重复的 `structuredContent`，第一个文本块仍包含完整 JSON，后面依次是相机说明和 JPEG。无图回复和未设置该请求头的客户端保持原格式。直接返回 `load_array(ref)` 会得到数组引用，不能代替采图回复中的预览。
 
-GPT-6 Luna 通过 `functions.exec` 调用 MCP 时，启动器会提示 Agent 在 JavaScript 层分别输出 JSON、相机说明和 `image(block)`。直接 `text(reply)` 会把 JPEG 编成文本，模型收不到可看的图像。预览可能缩放，定位时需按原始 RGB 尺寸换算坐标，并在同帧原图上核对目标像素。跨策略时用 `store` 和 `load` 保留解析后的 JSON，按实际返回结构取出同帧的 `ref`，通过 `JSON.stringify(ref)` 写入下一段 Python 策略。遇到 `unknown or expired array reference` 时，先逐字符核对引用，再检查是否切换过服务会话。
+GPT-6 Luna 通过 `functions.exec` 调用 MCP 时，启动器会提示 Agent 在 JavaScript 层分别输出 JSON、相机说明和 `image(block)`。直接 `text(reply)` 会把 JPEG 编成文本，模型收不到可看的图像。客户端显示时仍可能缩放。定位时按原图宽高确定像素列 u、行 v，用同帧 `rgb[v, u]` 核对目标，再取 `depth[v, u]`。跨策略时用 `store` 和 `load` 保留解析后的 JSON，按实际返回结构取出同帧的 `ref`，通过 `JSON.stringify(ref)` 写入下一段 Python 策略。遇到 `unknown or expired array reference` 时，先逐字符核对引用，再检查是否切换过服务会话。
 
 放入 `result` 的数组会以原始字节保存至服务私有临时目录，MCP 返回 `ref`、`shape`、`dtype`、`order` 和 `nbytes`。后续策略使用 `load_array(ref)` 读回只读数组；直接 MCP 工具 `cap_read_array(ref, offset=0, length=65536)` 返回 C 序原始字节的 Base64，按 `next_offset` 读至 `null`，无损保留字节序、NaN 位模式和空数组。标量非有限浮点以 `{"nonfinite": "nan"}` 等标记序列化。正常关闭服务时清理临时目录并使引用失效。
 
@@ -210,6 +214,7 @@ result = [obs.camera, obs.timestamp, obs.intrinsics, obs.camera_pose, obs.depth 
 
 默认只读。**注意：`--allow-motion` 会开放后端 `supported_apis` 授权的全部原生 SDK 运动与扫描接口**（`move_to_pose`、`move_by_pose`、`set_gripper`、`observe_area`、`start_global_scan`）。经核验的 G1 MuJoCo 会话还可用 `set_skillhand`。启用前提是后端同时开放 `stop`。服务端不附加额外位移/时长限制、不改写开度、不拆分双臂、不自动重发。仅在现场确认机型、工作空间、监督和独立硬件急停后启用。
 
+- 整体开合使用 `set_gripper`，用 `get_state` 核对 S2 的 `gripper_width`（米）或 S6 的 `opening_ratio`（0 闭至 1 开）。G1 仿真中的独立指姿用 `set_skillhand` 和 `get_skillhand` 核对各轴弧度，此时整体开度可能为空。执行依赖动作或恢复前先记录目标阶段的实测反馈。缺少证据时标为未验证，恢复结果单独判断。适配层不自动补查。
 - ASPIRE 在每段策略内检查此前的 SDK 调用。任一调用返回 `success=False` 后，仍可按会话权限读取反馈、调用 `stop()` 并返回错误。若同段继续请求运动，执行器在下发前中断该段，保留 `calls` 和 `backend_error`。这能防止前伸失败后无条件后退。先核对错误和实测状态，只有会话有效、运动未锁定且恢复条件满足时，才另起策略执行恢复。字段为 `None` 本身不会触发中断。
 - S2 多视角扫描会产生真实运动，从扫描到读点云需保持底盘静止。检查本次扫描成功后再读点云。扫描失败或中断可能未回位且保留上一轮场景；物体或手臂移动不会更新场景，空点云也不能证明空间无障碍。
 - 无论是独立 `cap_sdk__stop` 还是另一段策略中的 `pyrobot.stop()`，都可以中断在途运动并阻止其他正在运行策略继续发后续动作；已被取消的旧策略若在清理分支里再次调用 `pyrobot.stop()`，仍会向后端发送停止请求，但不会重新获得后续运动权限。停止成功后会话仍可继续使用。确认会话失效、停止失败/抛出异常、任意 SDK 调用（含只读接口）返回 `INTERVENTION_REQUIRED`、运动返回 `MOTION_STATE_UNKNOWN` 或运动抛出异常时会锁定后续运动（`motion_locked=true`），需现场核实并重启服务。

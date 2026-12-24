@@ -28,7 +28,8 @@ METHODS = {
     "get_capabilities": "Live SDK RobotCapabilities. Read g1_mujoco, motion_enabled and "
     "motion_locked from get_capability_graph.capabilities only.",
     "get_state": "Joint positions, ee_pose (base_link XYZW), timestamp. Optional "
-    "gripper_width (S2 metres) and opening_ratio (S6, 0 closed to 1 open).",
+    "gripper_width (S2 metres) or opening_ratio (S6, 0 closed to 1 open). "
+    "A custom finger pose may have no overall opening_ratio.",
     "get_raw_wrench": "Raw force, torque, frame_id and optional timestamp. No compensation.",
     "capture": "RGB uint8 HxWx3, aligned optional depth float32 metres (NaN invalid), "
     "optional intrinsics and camera_pose, camera and timestamp.",
@@ -38,14 +39,16 @@ METHODS = {
     "stop": "Stop via this Robot. Interrupts any other running policy's subsequent motions.",
     "move_to_pose": "Motion. Absolute Pose6D in base_link (m, XYZW), positive duration_s.",
     "move_by_pose": "Motion. DeltaPose6D in base_link (m, rotation vector rad). Repeats add up.",
-    "set_gripper": "Motion. 'open', 'close', S2 width (m) or S6 {'opening_ratio': 0.5} "
-    "(0 closed to 1 open). Only 'open' and 'close' broadcast to both hands for dual.",
+    "set_gripper": "Motion. Use for whole-hand gestures and grasp extent. 'open', 'close', "
+    "S2 width (m) or S6 {'opening_ratio': r} (0 closed to 1 open). Verify the requested "
+    "extent with get_state before restoring. Only 'open' and 'close' broadcast for dual.",
     "observe_area": "Arm motion, then a new Observation as in capture. Check camera "
     "active_observation. For a relative view, offset that camera's Observation.camera_pose "
     "in base_link, never ArmState.ee_pose. Supply camera_pose OR target_point (Vec3), "
     "azimuth and elevation (rad), optional distance (m) and roll (rad). No automatic return.",
     "get_skillhand": "G1 MuJoCo only. Dictionary of S6 hand joint feedback (rad).",
-    "set_skillhand": "G1 MuJoCo finger motion. Map left and/or right to six angles in radians "
+    "set_skillhand": "G1 MuJoCo. Only for specified finger poses. Joint angles cannot verify "
+    "grasp extent. Map left and/or right to six angles in radians "
     "(thumb flexion, index, middle, ring, little, thumb rotation).",
     "start_global_scan": "May move waist and head. Optional angular ranges/steps in radians. "
     "Keep base stationary. Check success before reading cloud. Failure may leave old scene.",

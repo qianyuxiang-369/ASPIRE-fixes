@@ -39,7 +39,7 @@ for (const b of r.content.slice(1)) {
   if (b.type === "image") image(b);
   if (b.type === "text") text(b.text);
 }
-先观察预览再选点。预览缩放时按原图尺寸换算像素，任务允许时用同帧原始 RGB 核对。若指定仅用深度则不要加载 RGB。不要用 cap_read_array 获取预览或重拍。
+JPEG 与原图同尺寸，显示可能缩放。按标注的原图宽高选点，任务允许时用同帧 rgb[v,u] 核对，再取 depth[v,u]。若指定仅用深度则不要加载 RGB。不要用 cap_read_array 获取预览或重拍。
 跨策略从实际返回结构提取引用，不手抄引用或标定数值。例如第一段直接返回 capture 的 SDK Result 时，确认成功后拼接下一段 Python 源码：
 const ref = load("frame").result.data.rgb.ref;
 const prefix = "obs = load_observation(" + JSON.stringify(ref) + ")\n";
@@ -97,9 +97,9 @@ exec codex "${mode[@]}" "${provider[@]}" -C "$root" \
     -c 'mcp_servers.cap.tool_timeout_sec=240' \
     "这是 PyRobot SDK MCP 会话。遵循 AGENTS.md，启动只观察。只执行授权任务，不在 shell 里控制机器人。先调用 MCP 工具 get_capability_graph。其 capabilities 给出 g1_mujoco 与运动权限，设备的 get_capabilities() 不含这些字段。能力图为缓存，session_status 只反映最近业务调用，invalid 时停止并报告。
 按 sdk_policy 的方法签名、构造器、字段类型和语法写分段 Python，交给 cap_run_program(code=...)。只用列出的函数，禁止数组方法、.append()、下标写入和推导式。最后顶格写一次 result = ...，严格遵守任务指定的分段、结果字段及类型。策略内直接用原始数组，跨策略先返回完整观测，再用 load_observation(ref) 传入该帧 RGB 的引用字符串，直接获得同一帧的 Observation。禁止抄写内外参。
-在代码中逐次检查 Result.success。可空字段缺失时原样保留 None，继续独立观测。用实测反馈确认前提后才发依赖动作。失败保留 error，本段不能再发运动。先检查 calls、result、motion_locked 和实际状态，再决定能否另起策略恢复。禁止盲目回退、重发已成功或状态未知的运动。空闲停止用 pyrobot.stop()，独立中断用 cap_sdk__stop。
+在代码中逐次检查 Result.success。可空字段缺失时原样保留 None，继续独立观测。在依赖动作或复位前记录实测值并与目标比较，缺少证据就报告未验证，复位单独验收。失败保留 error，本段不能再发运动。先检查 calls、result、motion_locked 和实际状态，再决定能否另起策略恢复。禁止盲目回退、重发已成功或状态未知的运动。空闲停止用 pyrobot.stop()，独立中断用 cap_sdk__stop。
 观测范围不足时考虑其他可用视角。capture 不移动，observe_area 只用于支持主动观测的相机，会移动手臂，使用该相机的 camera_pose。扫描可能移动头腰，成功后才读本次场景。预览只供参考，preview_error 仅代表预览生成失败。缺深度时有效率为 None，缺深度、内参或相机位姿时不推算基座坐标。定位须核实目标整体与所选点的关系，区分表面和中心。
-单位为 base_link、米、弧度、秒、XYZW。S2 夹爪用米，S6 整体开度用 opening_ratio（0 闭至 1 开），独立指关节角不能直接当开度。运动无额外限幅或到位验证。判断某侧不变时计算并返回该侧前后差值。报告未达标项和关键失败，区分命令成功与目标达成。
+单位为 base_link、米、弧度、秒、XYZW。按程度描述的整手手势用 set_gripper，按 get_state 实测开度验收（S2 米，S6 opening_ratio 从 0 闭到 1 开）。仅在指定单指姿态时用 set_skillhand，不自行用弯曲角代替开度。运动无额外限幅或到位验证。判断某侧不变时计算并返回该侧前后差值。报告未达标项和关键失败。
 
 $tool_guide
 任务

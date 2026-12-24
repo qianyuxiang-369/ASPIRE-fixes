@@ -177,7 +177,12 @@ def _validate(code, methods, reserved, *, allow_motion: bool = True):
     }
     for node in ast.walk(tree):
         if not isinstance(node, SYNTAX):
-            raise ValueError(f"unsupported syntax {type(node).__name__}")
+            hint = (
+                " (use list(array_slice) or a range loop)"
+                if isinstance(node, ast.GeneratorExp)
+                else ""
+            )
+            raise ValueError(f"unsupported syntax {type(node).__name__}{hint}")
         if isinstance(node, ast.Name):
             if node.id.startswith("_") or (isinstance(node.ctx, ast.Store) and node.id in reserved):
                 raise ValueError("private or reserved variable")

@@ -203,7 +203,8 @@ class PyRobotBridge(CapMcpBridge):
                     "syntax": "Use constructors by bare name, without a module prefix. "
                     "Assign to variables only. Build new lists/dicts with literals. "
                     "No item/field writes, .append(), .tolist(), array methods, imports or "
-                    "comprehensions. Use only listed functions, np.*, np.linalg.* and pyrobot.*. "
+                    "comprehensions or generators. Use list(array_slice) or np.asarray(x, dtype=...) "
+                    "and only listed functions, np.*, np.linalg.* and pyrobot.*. "
                     f"Use if/else and for i in range(...) ({sdk_policy.MAX_ITERATIONS} total iterations). "
                     "Use Python True/False/None. Preflight checks syntax, unbound names and "
                     "SDK, constructor and np.linalg signatures. "
@@ -226,10 +227,11 @@ class PyRobotBridge(CapMcpBridge):
                     "directly, without a new capture. Use obs.intrinsics and obs.camera_pose "
                     "with obs.rgb and obs.depth. Never transcribe calibration numbers. "
                     "For individual arrays use load_array(ref). Only MCP replies have refs. "
-                    "Use NumPy arrays directly in policies. JPEGs are previews only.",
+                    "Check preview picks against original obs.rgb[v, u] before using obs.depth[v, u].",
                     "motion": "SDK uses native units and constraints (base_link, metres, radians, "
                     "seconds, XYZW quaternions). S6 opening_ratio is unitless. "
-                    "observe_area moves the arm. Check measured feedback before proceeding. "
+                    "observe_area moves the arm. Verify the target with measured feedback "
+                    "before dependent actions or restoration. Missing feedback leaves it unverified. "
                     "After SDK failure only reads and stop remain available in this policy. "
                     "Return the error and reassess before any new motion.",
                 },
@@ -253,13 +255,17 @@ class PyRobotBridge(CapMcpBridge):
         previews = []
         for camera, frame in frames.items():
             try:
+                height, width = frame.shape[:2]
                 image = ImageContent(
-                    type="image", data=cap_mcp._encode_jpeg(frame), mimeType="image/jpeg"
+                    type="image",
+                    data=cap_mcp._encode_jpeg(frame, max_side=max(height, width)),
+                    mimeType="image/jpeg",
                 )
             except Exception as exc:
                 value.setdefault("preview_error", {})[camera] = f"{type(exc).__name__}: {exc}"
                 continue
-            previews.extend((TextContent(type="text", text=f"camera: {camera}"), image))
+            label = f"camera: {camera} | original {width}x{height} (u=column, v=row)"
+            previews.extend((TextContent(type="text", text=label), image))
         return previews
 
 
