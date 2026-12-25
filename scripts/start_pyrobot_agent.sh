@@ -27,8 +27,17 @@ print("PyRobot MCP", health)
 PY
 mode=()
 tool_guide=""
-if [[ "${ASPIRE_PYROBOT_PROVIDER:-codex}" == codex ]]; then
-    provider=(-m gpt-6-luna -c 'model_provider="openai"' -c 'model_reasoning_effort="high"')
+ASPIRE_PYROBOT_PROVIDER="${ASPIRE_PYROBOT_PROVIDER:-codex}"
+if [[ "$ASPIRE_PYROBOT_PROVIDER" == codex || "$ASPIRE_PYROBOT_PROVIDER" == sub2api ]]; then
+    provider=(-m "${ASPIRE_PYROBOT_MODEL:-gpt-6-luna}" -c 'model_reasoning_effort="high"')
+    if [[ "$ASPIRE_PYROBOT_PROVIDER" == sub2api ]]; then
+        PYROBOT_MODEL_KEY="$(cat "$HOME/.config/aspire/pyrobot-sub2api.key")"
+        export PYROBOT_MODEL_KEY
+        provider+=(-c 'model_provider="sub2api"'
+            -c 'model_providers.sub2api={name="Sub2API",base_url="https://sub2api.xsclymj.com/v1",env_key="PYROBOT_MODEL_KEY",wire_api="responses"}')
+    else
+        provider+=(-c 'model_provider="openai"')
+    fi
     tool_guide=$(cat <<'GUIDE'
 使用 functions.exec 调用 MCP 时，以下是 JavaScript 工具层的操作，不要写进 Python 策略。
 采图或主动观测返回 r 后，在同一单元先 store 完整结果（逐帧换键，保留到比较结束），再分别输出结果和图像。禁止 text(r) 或打印 Base64。
@@ -71,7 +80,7 @@ PY
         -c "model_providers.pyromind={name=\"Pyromind\",base_url=\"${base_url%/}\",env_key=\"PYROBOT_MODEL_KEY\",wire_api=\"responses\"}"
         -c 'model_reasoning_effort="low"')
 else
-    echo "ASPIRE_PYROBOT_PROVIDER must be pyromind or codex" >&2
+    echo "ASPIRE_PYROBOT_PROVIDER must be sub2api, pyromind or codex" >&2
     exit 1
 fi
 if [[ "${1:-}" == "exec" ]]; then

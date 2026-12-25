@@ -15,6 +15,7 @@ from test_pyrobot import _xyz
 from test_pyrobot import station as station  # noqa: PLC0414 - expose the shared pytest fixture
 import uvicorn
 
+from cap_harness.pyrobot.arrays import ArrayStore
 from cap_harness.pyrobot.native import PyRobotSession
 from cap_harness.pyrobot.server import PyRobotBridge, create_app
 
@@ -197,6 +198,16 @@ def test_unknown(station, monkeypatch):
 
 
 def test_sense(station, monkeypatch):
+    # Both load_array and load_observation reopen the same stored depth.
+    loaded = []
+    load = ArrayStore.load
+
+    def track_load(store, ref):
+        array = load(store, ref)
+        loaded.append(ref)
+        return array
+
+    monkeypatch.setattr(ArrayStore, "load", track_load)
     station.right_pose = dict(station.pose, z=0.36)
     station.depth = np.array([[0.25, 1.0], [2.5, np.nan]], np.float32)
     runs = run_agent(
@@ -222,7 +233,7 @@ def test_sense(station, monkeypatch):
     assert data["z"] == [0.4, 0.36] and data["width"] == [0.05, None] and data["fz"] == [1, -2]
     assert data["rgb"] == [0, 1, 2] and data["fraction"] == 0.75
     assert data["median"] == pytest.approx(1.0)
-    assert data["depth"]["ref"] in second["args"]["code"] and "load_array" in second["args"]["code"]
+    assert data["depth"]["ref"] in loaded
     assert second["reply"]["ok"] and not second["reply"]["calls"]
     assert second["reply"]["result"] == pytest.approx(1.25)
 

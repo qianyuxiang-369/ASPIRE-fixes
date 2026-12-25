@@ -8,29 +8,34 @@ PyRobot 服务持有一个独占的 `pyrobot_sdk.Robot` 会话，在本机无损
 
 ## 首次安装
 
-仓库不分发第三方 SDK 和后端。新机器需先安装 `uv`，并向后端提供方获取 `pyrobot_sdk-0.1.0-py3-none-any.whl`。在仓库根目录运行以下命令，将示例路径换成本地 wheel 的实际路径。
+在 ASPIRE 根目录运行以下命令。首次安装需要 Git、uv 和 [SDK 仓库](https://github.com/pym-alt/pyrobot-sdk) 的读取权限。
 
 ```bash
-scripts/install_pyrobot_sdk.sh /path/to/pyrobot_sdk-0.1.0-py3-none-any.whl
+scripts/install_pyrobot_sdk.sh
 ```
 
-若 wheel 已放在 `third_party/机器人统一接口/sdk/current/`，可省略路径。脚本校验 wheel 的 SHA256，在 `.venv-pyrobot` 创建独立的 Python 3.10 环境，按 `uv.lock` 安装 ASPIRE、agent 和 dev 依赖，然后安装本地 SDK。安装过程不会连接机器人。
+脚本首次检出 `third_party/机器人统一接口/repos/pyrobot-sdk`，从本地 Git 提交安装到独立的 Python 3.10 环境 `.venv-pyrobot`。默认固定为下表的官方提交 `f730b8d`，即使本地检出实验分支也使用该版本。可传入其他提交或分支名。升级到上游 main 时先退出运行中的会话，再执行以下命令。
 
-当前锁定 Flat60 工位修订包。多个构建都显示 `0.1.0`，安装脚本会校验 SHA-256 并重装同名包。ASPIRE 沿用厂商的操作轮询时限 `operation_timeout_s=1800` 秒。`--timeout-s` 仍控制单次 HTTP 请求。
+```bash
+git -C third_party/机器人统一接口/repos/pyrobot-sdk fetch origin main
+scripts/install_pyrobot_sdk.sh origin/main
+```
+
+多个版本均显示 `0.1.0`，复现时记录 Git 提交。ASPIRE 沿用厂商的操作轮询时限 `operation_timeout_s=1800` 秒。`--timeout-s` 仍控制单次 HTTP 请求。
 
 ### 复现本版离线验收
 
-下表以 `third_party/机器人统一接口/` 为根目录。将 `sdk/current` 指向包含 wheel 和 `docs/` 的同一份完整发行包。B1 和 B2 需要后端仓库，G1 仿真还需要求解器，配套后端已包含深度修复，多视角网格最多允许 256 个视角。以下版本只描述本地验收环境，现场部署需单独核实。
+下表以 `third_party/机器人统一接口/` 为根目录。B1 和 B2 需要后端仓库，G1 仿真还需要求解器，配套后端已包含深度修复，多视角网格最多允许 256 个视角。以下版本只描述本地验收环境，现场部署需单独核实。
 
 | 本地依赖 | 验收版本 |
 | --- | --- |
-| `sdk/current/pyrobot_sdk-0.1.0-py3-none-any.whl` | SHA-256 `7a3e5467eee32413979c51e94cb828b570e247a0ead5505350112698ca622b8b` |
+| `repos/pyrobot-sdk` | Git `f730b8d53013f00b33576cebfba5b56346b20e52` |
 | `repos/pyrobotool_backend` | Git `463e112bf2c0523a42a8a55433f34a58e27100ce` |
 | `repos/rosbridge` | Git `301c88093b196697aef2152d8f1c8cd3ac494385` |
 
 ## 从 S2 试用版升级
 
-1. 在没有运行中会话时执行上面的安装命令。安装脚本锁定发行 wheel 的 SHA-256。用 `.venv-pyrobot/bin/python -I -c 'from importlib.metadata import version; print(version("pyrobot-sdk"))'` 核对版本。服务启动后，`/health`、能力图和 `session.json` 的能力快照也记录客户端版本 `sdk_version` 和 `g1_mujoco`。
+1. 在没有运行中会话时执行上面的安装命令。安装脚本将所用提交写入已安装包的 direct_url.json。用 `.venv-pyrobot/bin/python -I -c 'from importlib.metadata import version; print(version("pyrobot-sdk"))'` 核对版本。服务启动后，`/health`、能力图和 `session.json` 的能力快照也记录客户端版本 `sdk_version` 和 `g1_mujoco`。
 2. 本发行包包含客户端、资料和 G1 仿真补丁。SDK 版本不表示现场后端版本。请维护方提供部署的提交或镜像摘要、对应设备配置及验收记录。保留原部署信息以便独立回退。通过 `get_capabilities()` 核实标准权限，未开放的新方法保持隐藏。旧版状态缺少的 `opening_ratio` 由 SDK 读作 `None`。
 3. 先按[验收指南](pyrobot_acceptance.md)只读连接，分别核对双臂反馈、相机帧和标定。检查夹爪类型及单位。主动观测会移动手臂，须单独安排运动验收。原先使用双侧 `"open"`、`"close"` 的策略应复查，新版 SDK 会将字符串扩展到两侧。
 
@@ -69,6 +74,8 @@ export UV_PROJECT_ENVIRONMENT="$VIRTUAL_ENV"
 ```
 
 在第二个终端运行 Codex CLI。PyRobot 启动器默认使用 OpenAI 的 `gpt-6-luna`，推理强度为 `high`，不修改全局 Codex 配置。用 `codex login status` 检查登录状态，未登录时运行 `codex login`。模型提供方会接收任务、工具结果和相机预览，真机测试前确认现场允许发送这些数据。
+
+可通过 `ASPIRE_PYROBOT_MODEL=gpt-6.1-terra` 选择其他 Codex 模型。仅当设置 `ASPIRE_PYROBOT_PROVIDER=sub2api` 时才使用 Sub2API，并从 `~/.config/aspire/pyrobot-sub2api.key` 读取密钥。
 
 <details>
 <summary>可选：通过 Pyromind 使用 DeepSeek Flash</summary>
@@ -249,7 +256,7 @@ backend="$vendor/repos/pyrobotool_backend"
 py="$PWD/.venv-pyrobot-backend/bin/python"
 uv --no-config venv --python 3.11 .venv-pyrobot-backend
 uv --no-config pip install --python "$py" -r "$backend/pyproject.toml" --extra dev --extra aruco \
-  numpy==1.26.4 opencv-python-headless==4.11.0.86 scipy "$vendor"/sdk/current/*.whl
+  numpy==1.26.4 opencv-python-headless==4.11.0.86 scipy "git+file://$vendor/repos/pyrobot-sdk@f730b8d53013f00b33576cebfba5b56346b20e52"
 uv --no-config pip check --python "$py"
 ```
 
@@ -293,12 +300,12 @@ uv --no-config pip check --python "$py"
 vendor="$PWD/third_party/机器人统一接口"
 uv --no-config venv --python 3.11 .venv-pyrobot-mujoco
 uv --no-config pip install --python .venv-pyrobot-mujoco/bin/python \
-  -r "$vendor/repos/pyrobotool_backend/pyproject.toml" --extra aruco \
-  mujoco==4.2.0 scipy "$vendor"/sdk/current/*.whl
+  -r "$vendor/repos/pyrobotool_backend/pyproject.toml" --extra aruco --extra dev \
+  mujoco==4.2.0 scipy "git+file://$vendor/repos/pyrobot-sdk@f730b8d53013f00b33576cebfba5b56346b20e52"
 uv --no-config pip check --python .venv-pyrobot-mujoco/bin/python
 ```
 
-SDK 的 `examples/G1-swap/run.py` 仍可独立运行。通过 Backend 和 MCP 使用双罐场景时，另见 [G1-swap 实验](pyrobot-g1-swap.md)。它需要 SDK 仓库中的可选示例扩展，仅安装原始 SDK 包不会包含该扩展。
+SDK 的 `examples/G1-swap/run.py` 仍可独立运行。通过 Backend 和 MCP 使用双罐场景时，另见 [G1-swap 实验](pyrobot-g1-swap.md)。扩展和通用策略执行入口在 ASPIRE 中，场景资产直接读取原版 SDK 仓库。
 
 确认 18093、18094 和 18223 端口空闲。以下各终端均从 ASPIRE 根目录启动。第一个终端启动 G1 本机运动学求解器。
 

@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Bootstrap the dedicated PyRobot development environment, including the local SDK.
+# Install the committed SDK checkout without writing build files into it.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-wheel="${1:-$root/third_party/机器人统一接口/sdk/current/pyrobot_sdk-0.1.0-py3-none-any.whl}"
-wheel="$(realpath "$wheel")"
-printf '%s  %s\n' '7a3e5467eee32413979c51e94cb828b570e247a0ead5505350112698ca622b8b' "$wheel" | sha256sum -c -
+sdk="$root/third_party/机器人统一接口/repos/pyrobot-sdk"
+if [[ ! -e "$sdk/.git" ]]; then
+    git clone https://github.com/pym-alt/pyrobot-sdk.git "$sdk"
+fi
+revision="$(git -C "$sdk" rev-parse --verify --end-of-options "${1:-f730b8d53013f00b33576cebfba5b56346b20e52}^{commit}")"
 cd "$root"
 unset PYTHONPATH PYTHONHOME VIRTUAL_ENV
 export UV_PROJECT_ENVIRONMENT="$root/.venv-pyrobot"
@@ -16,7 +18,7 @@ if [[ -L "$UV_PROJECT_ENVIRONMENT" ]]; then
 fi
 uv sync --frozen --python 3.10 --extra agent --extra dev --inexact
 python="$UV_PROJECT_ENVIRONMENT/bin/python"
-uv pip install --python "$python" --reinstall-package pyrobot-sdk "$wheel"
+uv pip install --python "$python" --reinstall-package pyrobot-sdk "git+file://$sdk@$revision"
 uv pip check --python "$python"
 "$python" -m cap_harness.pyrobot.server --help >/dev/null
 echo "PyRobot ready: $python"

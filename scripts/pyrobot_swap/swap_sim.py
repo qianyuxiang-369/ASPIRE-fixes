@@ -1,0 +1,119 @@
+"""MuJoCo device for the unified G1 backend. No real robot transport."""
+
+import asyncio
+import json
+import math
+import os
+from pathlib import Path
+import time
+
+import mujoco as mj
+import numpy as np
+from pyrobot_backend.robot_actions import hand_endpoints, opening_ratio
+from scripts.g1_mujoco import FOLDER, MujocoG1
+
+REPOS = Path(
+    os.environ.get(
+        "PYROBOT_REPOS", Path(__file__).resolve().parents[2] / "third_party/机器人统一接口/repos"
+    )
+)
+SCENE = REPOS / "pyrobot-sdk/examples/G1-swap/scene.xml"
+CLOSED_ANGLE = 0.153  # calibrated finger travel of the reduced hand in run.py
+
+
+class SwapSimulation(MujocoG1):
+    def __init__(self):
+        self.calibration = json.loads((FOLDER / "camera_calibration.json").read_text())
+        spec = mj.MjSpec.from_file(str(SCENE))
+        for name, cam in self.calibration.items():
+            r = np.asarray(cam["rotation_matrix"])
+            spec.body(cam["mount"]).add_camera(
+                name=name, pos=cam["translation_vector"], xyaxes=np.r_[r[:, 0], -r[:, 1]], fovy=85
+            )
+        self.model = model = spec.compile()
+        # Same kinematic robot and dynamic objects as run.py.
+        self.robot_size = next(
+            i for i, kind in enumerate(model.jnt_type) if kind == mj.mjtJoint.mjJNT_FREE
+        )
+        robot = slice(self.robot_size)
+        model.jnt_stiffness[robot] = 0
+        model.dof_damping[robot] = 0
+        model.dof_armature[robot] = 100
+        self.data = mj.MjData(model)
+        mj.mj_setConst(model, self.data)
+        mj.mj_resetData(model, self.data)
+        mj.mj_step(model, self.data, round(0.6 / model.opt.timestep))
+        mj.mj_forward(model, self.data)
+        self.profile = json.loads((FOLDER / "profile.json").read_text())
+        self.groups = self.profile["motors"]["groups"]
+        self.closed, self.opened = hand_endpoints(self.profile, "left")
+        self.fingers = [
+            model.joint(n).qposadr[0] for n in ("thumb", "finger1", "finger2", "finger3", "finger4")
+        ]
+        self.on_step = None
+        self.active = None
+        self.renderers = {}
+
+    async def state(self):
+        def read(group):
+            return [float(self.data.joint(j).qpos[0]) for j in self.groups[group]["joints"]]
+
+        bend = self.data.joint("thumb").qpos[0] / CLOSED_ANGLE
+        states = dict(
+            arm_joint_states=read("left") + read("right"),
+            waist_joint_states=read("waist"),
+            head_joint_states=read("head"),
+            left_ee_states=(self.opened + bend * (self.closed - self.opened)).tolist(),
+            right_ee_states=None,
+        )
+        return {"states": states, "timestamps": {"arms": time.time_ns()}}
+
+    async def skillhand(self, targets, duration_s):
+        if set(targets) != {"left"}:
+            return {"result": False, "message": "Only the left hand is articulated"}
+        ratio = opening_ratio(self.profile, "left", targets["left"])
+        if ratio is None:
+            return {"result": False, "message": "This hand only supports coupled opening"}
+        goal = self.data.qpos[: self.robot_size].copy()
+        goal[self.fingers] = (1 - ratio) * CLOSED_ANGLE
+        return await self.interpolate(goal, duration_s)
+
+    def step(self, pose):
+        # Prescribe robot joints only. Never overwrite object velocity or pose.
+        d, m = self.data, self.model
+        q = d.qpos[: self.robot_size]
+        v = d.qvel[: self.robot_size]
+        v[:] = (pose - q) / m.opt.timestep
+        q[:] = pose
+        mj.mj_step(m, d)
+        q[:] = pose
+        v[:] = 0
+        if self.on_step is not None:
+            self.on_step(self)
+
+    async def interpolate(self, goal, duration):
+        if self.active or not math.isfinite(duration) or duration <= 0:
+            raise ValueError("Busy or invalid duration")
+        start = self.data.qpos[: self.robot_size].copy()
+        delta = goal[: self.robot_size] - start
+        count = max(1, round(duration / self.model.opt.timestep))
+        self.active = asyncio.Event()
+        try:
+            for i in range(1, count + 1):
+                if self.active.is_set():
+                    return {"result": False, "cancelled": True}
+                t = i / count
+                self.step(start + delta * (t * t * (3 - 2 * t)))
+                if i % 5 == 0:
+                    await asyncio.sleep(0)
+            return {"result": True}
+        finally:
+            mj.mj_forward(self.model, self.data)
+            self.active = None
+
+    async def capture_observation(self, camera):
+        frame = await super().capture_observation(camera)
+        # Unlike the stock backend, the cabinet scene has a raised, fixed base.
+        for key, offset in zip("xyz", self.data.body("base_link").xpos):
+            frame["camera_pose"][key] -= float(offset)
+        return frame
