@@ -68,7 +68,7 @@ class RunRecorder:
         policy_file = None
         if tool == "cap_run_program" and isinstance(args.get("code"), str):
             policy_rel = Path("policies") / f"{seq:04d}.py"
-            (self.root / policy_rel).write_text(args["code"].rstrip("\n") + "\n", encoding="utf-8")
+            (self.root / policy_rel).write_bytes(args["code"].encode("utf-8"))
             policy_file = str(policy_rel)
         image_files: list[str] = []
         for idx, (label, frame) in enumerate(frames.items()):

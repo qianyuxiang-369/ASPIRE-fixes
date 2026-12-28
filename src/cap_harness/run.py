@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .api import CapApi
 from .artifacts import RunRecorder, StepLimitReached, TracedProvider, redact
-from .environments import configure_simulation_runtime_env
+from .environments import camera_size, configure_simulation_runtime_env
 from .libero.adapter import LiberoAdapter
 from .libero.registry import LiberoSuiteRegistry
 from .providers.curobo.client import DEFAULT_CUROBO_URL, CuRoboProvider
@@ -73,8 +73,8 @@ def run_program(
     program_path: Path,
     output_root: Path,
     max_steps: int | None = None,
-    camera_width: int = 800,
-    camera_height: int = 512,
+    camera_width: int | None = None,
+    camera_height: int | None = None,
     model_trace: Path | None = None,
     init_mode: str = "saved",
     flat_layout: bool = False,
@@ -84,8 +84,8 @@ def run_program(
     allow_motion: bool = False,
 ) -> RunOutcome:
     """Run an episode, using its task horizon when max_steps is not supplied."""
-    if benchmark not in {"behavior", "libero-pro", "robosuite", "yam_real"}:
-        raise ValueError("benchmark must be behavior, libero-pro, robosuite, or yam_real")
+    if benchmark not in {"behavior", "libero-pro", "pyrobot-sim", "robosuite", "yam_real"}:
+        raise ValueError(f"Unsupported benchmark: {benchmark}")
     if init_mode not in {"saved", "seeded"}:
         raise ValueError("init_mode must be 'saved' or 'seeded'")
     if init_mode != "saved" and benchmark != "libero-pro":
@@ -94,6 +94,7 @@ def run_program(
         raise ValueError("seed must be non-negative")
     if max_steps is not None and max_steps <= 0:
         raise ValueError("max_steps must be positive")
+    camera_width, camera_height = camera_size(benchmark, camera_width, camera_height)
     if camera_width <= 0 or camera_height <= 0:
         raise ValueError("camera dimensions must be positive")
     configure_simulation_runtime_env(benchmark)
@@ -101,6 +102,22 @@ def run_program(
     if not source.strip():
         raise ValueError("program file must contain non-empty Python source")
 
+    if benchmark == "pyrobot-sim":
+        from .pyrobot.benchmark import run_simulation
+
+        return run_simulation(
+            suite=suite,
+            task_id=task_id,
+            seed=seed,
+            program_path=program_path,
+            output_root=output_root,
+            max_steps=max_steps,
+            camera_width=camera_width,
+            camera_height=camera_height,
+            model_trace=model_trace,
+            flat_layout=flat_layout,
+            capture_videos=capture_videos,
+        )
     if benchmark == "libero-pro":
         registry = LiberoSuiteRegistry()
         metadata = registry.resolve(suite, task_id)

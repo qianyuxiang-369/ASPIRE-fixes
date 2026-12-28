@@ -110,3 +110,40 @@ def test_wrong_destination_cannot_change_score(tmp_path, monkeypatch):
     assert result["lifts"] == ["red"] and result["released"]
     assert result["errors_m"]["red"] == pytest.approx(0.12, abs=0.001)
     assert not result["success"]
+
+
+def test_seed_rebuilds_same_physics_and_keeps_destination_on_cabinet():
+    from .evaluate_swap import Evaluation
+    from .scenes import Scene
+
+    base, first, repeat = (Scene(seed=s) for s in (0, 51, 51))
+    assert first.condition == repeat.condition
+    np.testing.assert_array_equal(first.data.qpos, repeat.data.qpos)
+    assert not np.array_equal(first.data.qpos, base.data.qpos)
+    offset = first.data.geom("top").xpos - base.data.geom("top").xpos
+    np.testing.assert_allclose(offset[:2], first.condition["cabinet_xy"])
+    score = Evaluation(first, "transfer")
+    score.observe(first)
+    assert score.support == {"red", "black"}
+    np.testing.assert_allclose(score.goal["red"], Evaluation(base, "transfer").goal["red"] + offset)
+    np.testing.assert_allclose(
+        first.model.body("red").mass, base.model.body("red").mass * first.condition["mass_scale"]
+    )
+    np.testing.assert_allclose(
+        first.model.geom("red_contact").friction[0],
+        base.model.geom("red_contact").friction[0] * first.condition["friction_scale"],
+    )
+
+
+def test_motion_budget_excludes_evaluation():
+    from .evaluate_swap import Evaluation
+    from .scenes import Scene
+
+    robot = Scene(seed=0)
+    robot.max_steps = 3
+    result = asyncio.run(robot.interpolate(robot.data.qpos.copy(), 0.1))
+    assert not result["result"] and robot.truncated
+    score = Evaluation(robot, "lift")
+    robot.on_step = score.observe
+    assert not score.finish(robot)["success"]
+    assert robot.motion_steps == 3

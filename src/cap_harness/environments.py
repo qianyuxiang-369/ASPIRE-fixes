@@ -221,6 +221,11 @@ def required_provider_ports(
     return tuple(int(p) for p in topo["required_provider_ports"])
 
 
+def camera_size(benchmark: str, width: int | None, height: int | None) -> tuple[int, int]:
+    default = (1280, 800) if benchmark == "pyrobot-sim" else (800, 512)
+    return (default[0] if width is None else width, default[1] if height is None else height)
+
+
 def configure_simulation_runtime_env(benchmark: str) -> dict[str, str]:
     """Apply safe GPU/EGL and PyTorch defaults for simulation benchmarks.
 
@@ -230,7 +235,9 @@ def configure_simulation_runtime_env(benchmark: str) -> dict[str, str]:
     ``MUJOCO_EGL_DEVICE_ID``, mirror it so rendering stays on the assigned card.
     """
     applied: dict[str, str] = {}
-    if benchmark in {"libero-pro", "robosuite"} and not os.environ.get("MUJOCO_EGL_DEVICE_ID"):
+    if benchmark in {"libero-pro", "robosuite", "pyrobot-sim"} and not os.environ.get(
+        "MUJOCO_EGL_DEVICE_ID"
+    ):
         cuda_visible = os.environ.get("CUDA_VISIBLE_DEVICES", "").strip()
         if cuda_visible.isdigit():
             os.environ["MUJOCO_EGL_DEVICE_ID"] = cuda_visible

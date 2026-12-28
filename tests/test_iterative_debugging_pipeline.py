@@ -550,6 +550,8 @@ def test_scene_snapshot_gripper_or_fixed_tool_in_sandbox(benchmark, grippers):
         assert list(command.target) == state.joint_positions["primary"]
         assert command.gripper_position is None
         assert calls[0].embodiment == "robosuite"
+
+
 def test_codex_entry_points_are_pointers_not_copies() -> None:
     """`.codex` registers the skills for another harness; `.claude` owns the pipeline.
 
@@ -1589,3 +1591,100 @@ def test_an_unusable_report_is_visible_rather_than_reading_as_nothing_proposed(t
         json.dumps({"skill_library_sha": "abc123", "consulted": [], "proposed_new": []})
     )
     assert progress.skill_state(task, verification) == ("none", 0)
+
+
+def test_pyrobot_worker_receives_campaign_partition_and_goal(tmp_path, monkeypatch):
+    from cap_harness.pyrobot.benchmark import HORIZON
+
+    dispatch = load_script("dispatch")
+    task = dict(benchmark="pyrobot-sim", suite="example", task_id=1, language="Observe the scene.")
+    (tmp_path / "tasks.json").write_text(json.dumps([task]))
+    (tmp_path / "campaign.json").write_text(
+        json.dumps(dict(heldout_count=3, dev_seeds=[4, 5], unseen_seeds=[6, 7]))
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "dispatch.py",
+            "worker",
+            "--run-root",
+            str(tmp_path),
+            "--gpu",
+            "0",
+            "--benchmark",
+            task["benchmark"],
+            "--suite",
+            task["suite"],
+            "--task-id",
+            "1",
+        ],
+    )
+    assert dispatch.main() == 0
+    prompt = (tmp_path / "prompts" / "worker_example_1.txt").read_text()
+    assert "BENCHMARK: pyrobot-sim" in prompt and f"MAX_STEPS: {HORIZON}" in prompt
+    assert "DEV_SEEDS: 4 5\nUNSEEN_SEEDS: 6 7\nHELDOUT_COUNT: 3" in prompt
+    assert "PyRobot simulation profile" in prompt and task["language"] in prompt
+    assert "get_observation()" not in prompt and "--no-videos" not in prompt
+    assert "### Step 3" in prompt and "skill_report.json" in prompt
+
+
+def test_proposed_edit_can_reference_library_title():
+    lint = load_script("lint_skills")
+    files = {"pyrobot.md": "# SDK observations", "proposal.md": "`pyrobot.md` § SDK observations"}
+    assert not lint.dangling_refs(files)
+    assert lint.dangling_refs({**files, "pyrobot.md": "# Different title"})
+
+
+def test_pyrobot_verification_isolated_from_solutions(tmp_path, monkeypatch):
+    dispatch = load_script("dispatch")
+    task = dict(benchmark="pyrobot-sim", suite="g1_swap", task_id=0, language="Locate both cans.")
+    (tmp_path / "tasks.json").write_text(json.dumps([task]))
+    (tmp_path / "campaign.json").write_text(
+        json.dumps(dict(heldout_count=10, dev_seeds=[21, 22, 24, 26, 27]))
+    )
+    source = tmp_path / "pyrobot-sim/g1_swap/task_0"
+    source.mkdir(parents=True)
+    (source / "fix_code.py").write_text("secret_solution")
+    edit = dict(
+        skill="pyrobot.md", section="PyRobot SDK observations", change="Check optional fields."
+    )
+    (source / "skill_report.json").write_text(json.dumps(dict(proposed_edits=[edit])))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "dispatch.py",
+            "verify",
+            "--run-root",
+            str(tmp_path),
+            "--gpu",
+            "0",
+            "--benchmark",
+            task["benchmark"],
+            "--suite",
+            task["suite"],
+            "--task-id",
+            "0",
+        ],
+    )
+    assert dispatch.main() == 0
+    prompt = (tmp_path / "prompts/verify_g1_swap_0.txt").read_text()
+    proposal = next(tmp_path.glob("verification/*/proposed_skills.md")).read_text()
+    assert "--seeds 21 22 24 26 27" in prompt and task["language"] in prompt
+    assert edit["change"] in proposal and "?/10" in proposal
+    assert all(
+        x not in prompt + proposal for x in ("secret_solution", "Standing disputes", str(source))
+    )
+
+
+@pytest.mark.parametrize("filename", ["subagent-prompt.md", "verifier-prompt.md"])
+def test_dispatch_keeps_tabletop_text_and_shared_protocol(filename):
+    dispatch = load_script("dispatch")
+    template = SCRIPTS.parent / filename
+    raw = template.read_text().split(dispatch.START)[1].split(dispatch.END)[0]
+    expected = raw.replace("<!-- tabletop -->\n", "").replace("<!-- /tabletop -->\n", "")
+    assert dispatch.fill(template, {}) == expected.strip()
+    shared = dispatch.fill(template, {}, tabletop=False)
+    assert "<!--" not in shared and "--no-videos" not in shared
+    assert "run-batch" in shared

@@ -32,25 +32,21 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-import hashlib
 import json
 import os
 from pathlib import Path
 import queue
 import re
 import subprocess
+import sys
 import threading
+
+# Keep candidate trials and the frozen Stage 2 measurement on the same settings.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "iterative-debugging/scripts"))
+from run_validation import ROOT, benchmark_environment, build_identity, camera_size, sha256_file
 
 DEFAULT_SEEDS = list(range(51, 66))
 CANDIDATE_RE = re.compile(r"^candidate_[A-Za-z0-9]+$")
-
-
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as source:
-        for chunk in iter(lambda: source.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def parse_args() -> argparse.Namespace:
@@ -63,16 +59,29 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--sim-gpus", type=int, nargs="+", required=True)
     parser.add_argument("--parallel-per-gpu", type=int, default=2)
     parser.add_argument("--candidates", nargs="*", help="subset of candidate names to evaluate")
-    parser.add_argument("--init-mode", default="seeded", choices=("saved", "seeded"))
-    parser.add_argument("--max-steps", type=int, default=1000)
-    parser.add_argument("--camera-width", type=int, default=800)
-    parser.add_argument("--camera-height", type=int, default=512)
+    parser.add_argument("--init-mode", choices=("saved", "seeded"))
+    parser.add_argument("--max-steps", type=int)
+    parser.add_argument("--camera-width", type=int)
+    parser.add_argument("--camera-height", type=int)
     parser.add_argument(
         "--cap-harness",
         default="cap-harness",
         help="cap-harness executable (e.g. .venv-libero/bin/cap-harness)",
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    args.camera_width, args.camera_height = camera_size(
+        args.benchmark, args.camera_width, args.camera_height
+    )
+    if args.init_mode is None:
+        args.init_mode = "saved" if args.benchmark == "pyrobot-sim" else "seeded"
+    if args.max_steps is None:
+        if args.benchmark == "pyrobot-sim":
+            from cap_harness.pyrobot.benchmark import HORIZON
+
+            args.max_steps = HORIZON
+        else:
+            args.max_steps = 1000
+    return args
 
 
 def discover_candidates(iter_dir: Path, subset: list[str] | None) -> dict[str, Path]:
@@ -105,7 +114,7 @@ def discover_candidates(iter_dir: Path, subset: list[str] | None) -> dict[str, P
     return candidates
 
 
-def run_matches_identity(run_dir: Path, identity: dict) -> bool:
+def run_matches_identity(run_dir: Path, identity: dict, seed: int) -> bool:
     """True when a recorded run was produced by the same program and settings.
 
     Runs recorded before run.json carried ``init_mode`` never match, so stale
@@ -118,6 +127,14 @@ def run_matches_identity(run_dir: Path, identity: dict) -> bool:
     try:
         recorded = json.loads(run_json.read_text())
     except (OSError, ValueError):
+        return False
+    if "simulation_sha256" in identity and (
+        recorded.get("status") != "finalized"
+        or recorded.get("seed") != seed
+        or any(recorded.get(k) != identity[k] for k in ("benchmark", "suite", "task_id"))
+        or recorded.get("simulation", {}).get("sha256") != identity["simulation_sha256"]
+        or not (run_dir / "media/videos/overview.mp4").is_file()
+    ):
         return False
     capture = recorded.get("capture", {})
     return (
@@ -135,11 +152,15 @@ def existing_outcome(
     """Return the newest finalized outcome for a seed matching the identity."""
     best: tuple[float, dict] | None = None
     for outcome_path in eval_root.glob(f"{benchmark}/{suite}/*/{seed:04d}/*/outcome.json"):
-        if identity is not None and not run_matches_identity(outcome_path.parent, identity):
+        if identity is not None and not run_matches_identity(outcome_path.parent, identity, seed):
             continue
         try:
             outcome = json.loads(outcome_path.read_text())
         except (OSError, ValueError):
+            continue
+        if outcome.get("termination_reason") == "harness_error" or outcome.get(
+            "finalization_errors"
+        ):
             continue
         stamp = outcome_path.stat().st_mtime
         if best is None or stamp > best[0]:
@@ -183,13 +204,17 @@ def main() -> int:
     candidates = discover_candidates(iter_dir, args.candidates)
 
     identities = {
-        name: {
-            "code_sha256": sha256_file(code),
-            "init_mode": args.init_mode,
-            "max_steps": args.max_steps,
-            "camera_width": args.camera_width,
-            "camera_height": args.camera_height,
-        }
+        name: build_identity(
+            benchmark=args.benchmark,
+            suite=args.suite,
+            task_id=args.task_id,
+            program=code,
+            seeds=seeds,
+            init_mode=args.init_mode,
+            max_steps=args.max_steps,
+            camera_width=args.camera_width,
+            camera_height=args.camera_height,
+        )
         for name, code in candidates.items()
     }
     jobs: list[tuple[str, Path, int]] = []
@@ -245,16 +270,7 @@ def main() -> int:
                 args.init_mode,
             ]
             env = os.environ.copy()
-            env.update(
-                MUJOCO_GL="egl",
-                PYOPENGL_PLATFORM="egl",
-                EGL_PLATFORM="device",
-                CUDA_VISIBLE_DEVICES=str(gpu),
-                # EGL device enumeration ignores CUDA_VISIBLE_DEVICES, so without this MuJoCo
-                # renders every episode on physical GPU 0 no matter which GPU was assigned.
-                MUJOCO_EGL_DEVICE_ID=str(gpu),
-                TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD="1",
-            )
+            env.update(benchmark_environment(args.benchmark, gpu, root=ROOT))
             with log_path.open("w") as log:
                 process = subprocess.run(
                     command,
@@ -310,6 +326,15 @@ def main() -> int:
             json.dumps(candidate_summary, indent=2) + "\n"
         )
 
+    if any(
+        row["termination_reason"] == "missing_artifact"
+        for candidate in summary_candidates
+        for row in candidate["trial_results"]
+    ):
+        (iter_dir / "iter_summary.json").unlink(missing_ok=True)
+        print("Incomplete evaluation. Resume this iteration before selecting a winner.")
+        return 1
+
     best = max(summary_candidates, key=lambda c: (c["pass_rate"], -c["errors"]))
     summary = {
         "benchmark": args.benchmark,
@@ -330,10 +355,7 @@ def main() -> int:
             f"errors={candidate['errors']}  passes={candidate['pass_count']}/{candidate['trials']}"
         )
     print(f"  Best: {summary['best_candidate']} ({summary['best_pass_rate']:.0%})")
-    incomplete = any(
-        len([seed for seed in seeds if seed in results[name]]) != len(seeds) for name in candidates
-    )
-    return 1 if incomplete else 0
+    return 0
 
 
 if __name__ == "__main__":

@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -113,8 +114,15 @@ that entries CALL and that were defined nowhere. Treat "it passed" as the beginn
 """
 
 
-def fill(template: Path, replacements: dict[str, str]) -> str:
+def fill(template: Path, replacements: dict[str, str], *, tabletop: bool = True) -> str:
     body = template.read_text().split(START)[1].split(END)[0]
+    # Keep the shared protocol independent of the wording of benchmark examples.
+    body = re.sub(
+        r"<!-- tabletop -->\n(.*?)<!-- /tabletop -->\n",
+        r"\1" if tabletop else "",
+        body,
+        flags=re.DOTALL,
+    )
     for old, new in replacements.items():
         body = body.replace(old, new)
     return body.strip()
@@ -147,13 +155,14 @@ def stage_proposals(run_root: Path, benchmark: str, suite: str, task_id: int, ou
     )
     passes = json.loads(manifests[-1].read_text())["passes"] if manifests else "?"
 
+    heldout = campaign_settings(run_root)["heldout_count"]
     lines = [
         "# Skills Under Test\n",
         f"Proposals from `{suite}/task_{task_id}`. **They are staged here and are deliberately "
         "NOT in the shared library** — whether they get promoted is what your verdict decides. "
         "Do not go looking for them under `skills/`; this file is their only home. Re-solve the "
         "task from the library PLUS this file, without seeing the author's program.\n",
-        f"The task's own program scores **{passes}/50** held-out. Read that before drawing "
+        f"The task's own program scores **{passes}/{heldout}** held-out. Read that before drawing "
         "conclusions from your own score: on a task whose residual failure is kinematic, a low "
         "score of your own is expected and is **not** by itself a refutation. Judge each proposal "
         "on whether it transmits and whether its mechanism reproduces.\n",
@@ -168,7 +177,8 @@ def stage_proposals(run_root: Path, benchmark: str, suite: str, task_id: int, ou
         for e in edits:
             lines.append(f"### `{e['skill']}` § {e.get('section', '')}\n")
             lines.append(f"**Change.** {e.get('change', '')}\n\n*Why:* {e.get('why', '')}\n")
-    lines.append("\n---\n" + STANDING_DISPUTES)
+    if benchmark != "pyrobot-sim":
+        lines.append("\n---\n" + STANDING_DISPUTES)
 
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(lines))
@@ -244,20 +254,35 @@ def main() -> int:
     out_dir = args.out_dir or run_root / "prompts"
     out_dir.mkdir(parents=True, exist_ok=True)
     common = COMMON_ADDENDA.format(cap_root=ROOT)
-    unseen_seeds = args.unseen_seeds or format_seed_range(
-        campaign_settings(run_root)["unseen_seeds"]
-    )
+    settings = campaign_settings(run_root)
+    unseen_seeds = args.unseen_seeds or format_seed_range(settings["unseen_seeds"])
 
     if args.role == "worker":
+        horizon = "use the benchmark default"
+        if args.benchmark == "pyrobot-sim":
+            from cap_harness.pyrobot.benchmark import HORIZON
+
+            horizon = str(HORIZON)
         body = fill(
             WORKER_TEMPLATE,
             {
-                "BENCHMARK: <libero-pro|robosuite|robocasa>": f"BENCHMARK: {args.benchmark}",
+                "BENCHMARK: <libero-pro|robosuite>": f"BENCHMARK: {args.benchmark}",
+                "<campaign comparison limit; default 1000 unless explicitly configured>": horizon,
+                "<development seed list from campaign.json>": " ".join(
+                    map(str, settings["dev_seeds"])
+                ),
+                "<unseen-check seed list from campaign.json>": " ".join(
+                    map(str, settings["unseen_seeds"])
+                ),
+                "<heldout_count from campaign.json; coordinator-owned seeds 1..N>": str(
+                    settings["heldout_count"]
+                ),
                 "SUITE:     <full suite name, e.g. libero_goal_swap>": f"SUITE:     {args.suite}",
                 "TASK_ID:   <integer task id>": f"TASK_ID:   {args.task_id}",
                 "GPU:       <assigned simulation GPU>": f"GPU:       {args.gpu}",
                 "RUN_ROOT:  <campaign root, e.g. outputs/runs/2026-07-09_14-32-00>": f"RUN_ROOT:  {run_root}",
             },
+            tabletop=args.benchmark != "pyrobot-sim",
         )
         addenda = common + WORKER_ADDENDA.format(unseen=unseen_seeds)
         out = out_dir / f"worker_{args.suite}_{args.task_id}.txt"
@@ -275,6 +300,7 @@ def main() -> int:
                 "`<N>`": f"`{args.gpu}`",
                 "`<campaign root>/verification/<benchmark>__<suite>__task_<task id>`": f"`{verify_dir}`",
             },
+            tabletop=args.benchmark != "pyrobot-sim",
         )
         addenda = common + VERIFIER_ADDENDA
         out = out_dir / f"verify_{args.suite}_{args.task_id}.txt"
@@ -282,6 +308,35 @@ def main() -> int:
         lint_staged_proposal(verify_dir / "proposed_skills.md", skip=args.skip_lint)
 
     text = body + "\n\n---\n\n## Coordinator addenda\n" + addenda
+    if args.benchmark == "pyrobot-sim":
+        tasks = json.loads((run_root / "tasks.json").read_text())
+        task = next(
+            t
+            for t in tasks
+            if (t["benchmark"], t["suite"], t["task_id"])
+            == (args.benchmark, args.suite, args.task_id)
+        )
+        profile = (SKILL_ROOT / "pyrobot-sim.md").read_text()
+
+        if args.role == "worker":
+            role = (
+                "You are the Fix Loop worker. Write only inside TASK_DIR. Start from scratch. "
+                "Never probe unseen or held-out seeds. Audit for privileged inputs before selection. "
+                "Report the selected version and residual failures. In skill_report.json include "
+                "schema_version (1), benchmark, suite, task_id, skill_library_sha, consulted "
+                "(skill, section, verdict, evidence), proposed_new (empty) and proposed_edits "
+                "(skill, section, change, why). Only propose evidenced prose, no code or recipes."
+            )
+        else:
+            role = "Write only in VERIFY_DIR. Read proposed_skills.md there before Stage 0."
+            seeds = settings["dev_seeds"][:5]
+            if len(seeds) < 5:
+                raise SystemExit("Skill verification needs five development seeds")
+            body = body.replace("51, 52, 53, 54, 55", ", ".join(map(str, seeds)))
+            body = body.replace("--seeds 51-55", "--seeds " + " ".join(map(str, seeds)))
+        text = f"{profile}\n{role}\n\n{body}\n"
+        if goal := task.get("language") or task.get("task_name"):
+            text += f"\nTask goal\n\n{goal}\n"
     if args.suite.endswith("_task"):
         text += TASK_SUITE_NOTE
     if args.append is not None:

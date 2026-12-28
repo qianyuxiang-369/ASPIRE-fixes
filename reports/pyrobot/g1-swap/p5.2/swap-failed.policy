@@ -1,0 +1,50 @@
+caps = pyrobot.get_capabilities()
+o = pyrobot.capture("head").data
+p = o.camera_pose
+k = o.intrinsics
+d = o.depth[450:, 350:950]
+v,u = np.indices(d.shape)
+a = (u+350-k.cx)*d/k.fx
+b = (v+450-k.cy)*d/k.fy
+i,j,l,w = p.qx,p.qy,p.qz,p.qw
+x = p.x+(1-2*(j*j+l*l))*a+2*(i*j-l*w)*b+2*(i*l+j*w)*d
+y = p.y+2*(i*j+l*w)*a+(1-2*(i*i+l*l))*b+2*(j*l-i*w)*d
+z = p.z+2*(i*l-j*w)*a+2*(j*l+i*w)*b+(1-2*(i*i+j*j))*d
+floor = np.nanmedian(z[-35:,200:400])
+region = (x>0.4)&(x<1)&(np.abs(y)<0.25)
+top = np.percentile(z[region],99)
+mask = region & (np.abs(z-top)<0.0018)
+mid = (np.max(y[mask])+np.min(y[mask]))*0.5
+centers = []
+for index in range(2):
+    m = mask & ((y>mid) if index==0 else (y<mid))
+    centers = centers + [[float((np.max(x[m])+np.min(x[m]))/2),float((np.max(y[m])+np.min(y[m]))/2)]]
+a,b = centers
+side = float(np.max(y[np.abs(z-floor)<0.001]))
+z = float((top+floor)/2)
+buffer = [(a[0]+b[0])*0.5+0.055,side-0.05]
+clear = [0.665,0.21]
+steps = [[[0.625,0.33],0.02,1.6],[clear,0.02,0.7]]
+for index in range(3):
+    src = [a,b,buffer][index]
+    dst = [buffer,a,b][index]
+    steps = steps + [[src,0.14,1.12],[src,0.055,0.45],[src,-0.007,0.45],["close",0.,0.55],[src,0.055,0.45],[src,0.156 if index==2 else 0.12,0.62],[dst,0.156 if index==2 else 0.12,1.55],[dst,0.055,0.45],[dst,-0.005,0.45],["open",0.,0.55],[dst,0.055,0.45],[dst,0.147,0.64]]
+steps = steps + [[b,0.147,1.3]]
+q = 0.7071067811865476
+events = []
+for index in range(len(steps)):
+    pt,h,t = steps[index]
+    if pt in ["open","close"]:
+        r = pyrobot.set_gripper(pt,"left",t)
+    else:
+        theta = [-0.35,-0.50][index] if index<2 else (-0.32 if pt==buffer else (-0.65 if pt==a else (-0.71 if b[0]>0.687 else -0.80)))
+        c = np.cos(theta/2)*q
+        s = np.sin(theta/2)*q
+        offset = 0.058 if (index-2)%12 in [0,1,2,10,11] and index>=2 else 0.050
+        pose = Pose6D(pt[0]-0.102*np.cos(theta)-offset*np.sin(theta),pt[1]-0.102*np.sin(theta)+offset*np.cos(theta),z+h,c,s,c,-s)
+        r = pyrobot.move_to_pose(pose,t,"left")
+    s = pyrobot.get_state("left").data
+    events = events + [[r.success,r.error,s.ee_pose,s.opening_ratio]]
+    if not r.success:
+        break
+result = [a,b,z,events]

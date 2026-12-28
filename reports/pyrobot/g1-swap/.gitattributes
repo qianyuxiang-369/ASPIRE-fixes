@@ -1,0 +1,2 @@
+# Frozen program bytes include original line endings and trailing blank lines.
+*.policy -text whitespace=-blank-at-eof

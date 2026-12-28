@@ -1,0 +1,365 @@
+goal_delta = [0.0,0.0,0.0]
+initial = pyrobot.get_state(arm='dual')
+ready = initial.success
+status = 'initial state unavailable'
+frames = []
+actions = []
+checks = []
+red0 = None
+black0 = None
+target = None
+final_center = None
+black_final = None
+lift_height = None
+retreat_distance = None
+right_delta = None
+release_pose = None
+holding = 'no'
+rx = 0.0
+ry = 0.0
+rz = 0.0
+kx = 0.0
+ky = 0.0
+cx = 0.0
+cy = 0.0
+cz = 0.0
+hx = 0.0
+hy = 0.0
+hz = 0.0
+grip_z = 0.0
+grip_ratio = 0.0
+qx = 0.67437972
+qy = -0.21263111
+qz = 0.67437972
+qw = 0.21263111
+s = initial
+if ready:
+  e0 = initial.data[0].ee_pose
+  aqx = e0.qx
+  aqy = e0.qy
+  aqz = e0.qz
+  aqw = e0.qw
+  if aqx*qx+aqy*qy+aqz*qz+aqw*qw<0:
+    aqx = -aqx
+    aqy = -aqy
+    aqz = -aqz
+    aqw = -aqw
+  if initial.data[0].opening_ratio is None or initial.data[0].opening_ratio<0.95:
+    ready = False
+    status = 'initial opening unverified'
+for phase in range(9):
+  if phase==0 or phase==8 or ready:
+    frame = pyrobot.capture(camera='head')
+    frames = frames + [frame]
+    seen = False
+    if frame.success:
+      o = frame.data
+      if o.depth is not None and o.intrinsics is not None and o.camera_pose is not None:
+        d = o.depth
+        k = o.intrinsics
+        p = o.camera_pose
+        u = np.indices(d.shape)[1]
+        v = np.indices(d.shape)[0]
+        x = (u-k.cx)*d/k.fx
+        y = (v-k.cy)*d/k.fy
+        bx = p.x+(1-2*(p.qy*p.qy+p.qz*p.qz))*x+2*(p.qx*p.qy-p.qz*p.qw)*y+2*(p.qx*p.qz+p.qy*p.qw)*d
+        by = p.y+2*(p.qx*p.qy+p.qz*p.qw)*x+(1-2*(p.qx*p.qx+p.qz*p.qz))*y+2*(p.qy*p.qz-p.qx*p.qw)*d
+        bz = p.z+2*(p.qx*p.qz-p.qy*p.qw)*x+2*(p.qy*p.qz+p.qx*p.qw)*y+(1-2*(p.qx*p.qx+p.qy*p.qy))*d
+        r = np.asarray(o.rgb[:,:,0],dtype=np.float64)
+        g = np.asarray(o.rgb[:,:,1],dtype=np.float64)
+        b = np.asarray(o.rgb[:,:,2],dtype=np.float64)
+        red = (r>65)&(r>g*1.6)&(r>b*1.35)&(bx>0.44)&(bx<0.93)&(by> -0.18)&(by<0.39)&(bz>0.20)&(bz<0.75)&np.isfinite(d)
+        if phase>0 and phase<7:
+          red = red&(bx>rx-0.10)&(bx<rx+0.14)&(by>ry-0.08)&(by<ry+0.18)&(bz>rz-0.04)&(bz<rz+0.24)
+        if phase>=7 and target is not None:
+          red = red&(bx>target[0]-0.10)&(bx<target[0]+0.10)&(by>target[1]-0.10)&(by<target[1]+0.10)&(bz>rz-0.08)&(bz<rz+0.20)
+        for color in range(2):
+          mask = red
+          if color==1:
+            mask = (r<55)&(g<55)&(b<70)&(bz>0.25)&(bz<0.52)&(bx>0.48)&(bx<0.89)&(by> -0.27)&(by<0.025)&np.isfinite(d)
+            if phase==0 and red0 is not None:
+              mask = mask&(bx>rx-0.08)&(bx<rx+0.08)&(bz>rz-0.055)&(bz<rz+0.045)
+            if phase==8 and black0 is not None:
+              mask = mask&(bx>black0[0]-0.08)&(bx<black0[0]+0.08)&(by>black0[1]-0.07)&(by<black0[1]+0.07)&(bz>rz-0.055)&(bz<rz+0.045)
+          count = int(np.count_nonzero(mask))
+          if count>300 and (color==0 or phase==0 or phase==8):
+            zlo = float(np.percentile(bz[mask],2))
+            zhi = float(np.percentile(bz[mask],98))
+            ylo = float(np.percentile(by[mask],5))
+            yhi = float(np.percentile(by[mask],95))
+            zc = (zlo+zhi)/2
+            yc = (ylo+yhi)/2
+            xc = float(np.median(bx[mask]+np.sqrt(np.clip(0.0275*0.0275-(by[mask]-yc)*(by[mask]-yc),0.0,0.0275*0.0275))))
+            side = mask
+            if color==0:
+              side = mask&(bz>zc-0.055)&(bz<zc+0.045)
+            nfit = 0
+            det = 0.0
+            for fit in range(8):
+              dist = np.sqrt((bx-xc)*(bx-xc)+(by-yc)*(by-yc))
+              good = side&(dist>0.012)&(np.abs(dist-0.0275)<0.009)
+              nfit = int(np.count_nonzero(good))
+              if nfit>100:
+                gx = (xc-bx[good])/dist[good]
+                gy = (yc-by[good])/dist[good]
+                residual = dist[good]-0.0275
+                aa = float(np.sum(gx*gx))
+                bb = float(np.sum(gx*gy))
+                cc = float(np.sum(gy*gy))
+                dd = float(np.sum(gx*residual))
+                ee = float(np.sum(gy*residual))
+                det = aa*cc-bb*bb
+                if det>1.0:
+                  dx = float(np.clip((cc*dd-bb*ee)/det,-0.005,0.005))
+                  dy = float(np.clip((aa*ee-bb*dd)/det,-0.005,0.005))
+                  xc = xc-dx
+                  yc = yc-dy
+            checks = checks + [{'phase':phase,'color':color,'pixels':count,'fit_pixels':nfit,'det':det,'z_span':zhi-zlo,'y_span':yhi-ylo,'center':[xc,yc,zc]}]
+            valid = nfit>100 and det>1.0
+            if color==0:
+              valid = valid and zhi-zlo>0.055 and zhi-zlo<0.17 and yhi-ylo>0.018 and yhi-ylo<0.08
+              if valid:
+                seen = True
+                cx = xc
+                cy = yc
+                cz = zc
+                if phase==0:
+                  rx = cx
+                  ry = cy
+                  rz = cz
+                  red0 = [rx,ry,rz]
+                if phase>0 and phase<6:
+                  lift_height = cz-rz
+                if phase==8:
+                  final_center = [cx,cy,cz]
+            if color==1 and valid:
+              if phase==0:
+                kx = xc
+                ky = yc
+                black0 = [kx,ky]
+                target = [kx+goal_delta[0],ky+0.26+goal_delta[1],rz+goal_delta[2]]
+              if phase==8:
+                black_final = [xc,yc]
+          else:
+            if color==0 or phase==0 or phase==8:
+              checks = checks + [{'phase':phase,'color':color,'pixels':count}]
+      else:
+        if phase!=8:
+          ready = False
+          status = 'calibration missing'
+    else:
+      ready = False
+      status = 'capture failed'
+    if not seen and phase!=8:
+      ready = False
+      status = 'red visual evidence insufficient'
+  if phase==0 and ready:
+    if black0 is None or red0 is None:
+      ready = False
+      status = 'objects unresolved'
+    else:
+      if rx<0.50 or rx>0.86 or ry< -0.10 or ry>0.24 or abs(kx-rx)>0.14 or ry-ky<0.065 or ry-ky>0.23 or rz<0.28 or rz>0.49:
+        ready = False
+        status = 'object geometry invalid'
+  if phase>0 and phase<6 and ready:
+    e = s.data.ee_pose
+    expected = e.z-grip_z
+    observed = cz-rz
+    loss = expected-observed
+    checks = checks + [{'phase':phase,'expected_lift':expected,'observed_lift':observed,'lift_deficit':loss,'opening_ratio':s.data.opening_ratio}]
+    if loss>0.008 or loss< -0.018 or s.data.opening_ratio is None or abs(s.data.opening_ratio-grip_ratio)>0.12:
+      ready = False
+      status = 'possible slip or visual mismatch'
+    if ready and phase==5:
+      if observed<0.12:
+        ready = False
+        status = 'lift unverified'
+      else:
+        hx = e.x-cx
+        hy = e.y-cy
+        hz = e.z-cz
+        holding = 'visually lifted; contact unverified'
+        status = 'lift observed'
+  if phase==6 and ready:
+    e = s.data.ee_pose
+    discrepancy = float(np.sqrt((cx+hx-e.x)*(cx+hx-e.x)+(cy+hy-e.y)*(cy+hy-e.y)+(cz+hz-e.z)*(cz+hz-e.z)))
+    checks = checks + [{'phase':'transport','relative_error':discrepancy}]
+    if discrepancy>0.012:
+      ready = False
+      status = 'possible slip during transport'
+  if phase==7 and ready:
+    horizontal = float(np.sqrt((cx-target[0])*(cx-target[0])+(cy-target[1])*(cy-target[1])))
+    checks = checks + [{'phase':'support','height_error':cz-target[2],'horizontal_error':horizontal}]
+    if abs(cz-target[2])>0.012 or horizontal>0.01:
+      ready = False
+      status = 'support or placement unverified'
+  for j in range(8):
+    if ready and phase<8:
+      tx = rx-0.05487469
+      ty = ry+0.0994624
+      tz = rz+0.12
+      move = False
+      close = False
+      openhand = False
+      if phase==0:
+        move = j<6 or j==7
+        close = j==6
+        if j==0:
+          tx = 0.40
+          ty = 0.47
+          tz = 0.40
+        if j==1:
+          tx = rx-0.1565
+          ty = max(0.36,ky+0.43)
+          tz = rz+0.1005
+        if j==2:
+          tx = rx-0.1065
+          ty = max(ry+0.23,ky+0.37)
+          tz = rz+0.1205
+        if j==3:
+          tx = rx-0.0765
+          ty = ry+0.16
+          tz = rz+0.1205
+        if j==5:
+          tz = rz+0.045
+        if j==7:
+          tz = rz+0.070
+      if phase>0 and phase<5 and j==0:
+        move = True
+        tz = rz+0.070+0.03*phase
+        tx = tx+0.005*phase
+        ty = ty+0.012*phase
+      if phase==5 and j==0:
+        move = True
+        tx = target[0]+hx
+        ty = target[1]+hy
+        tz = cz+hz
+      if phase==6 and j<3:
+        move = True
+        tx = target[0]+hx
+        ty = target[1]+hy
+        tz = target[2]+hz
+        if j==0:
+          tz = target[2]+hz+0.10
+        if j==1:
+          tz = target[2]+hz+0.05
+      if phase==7:
+        if j==0:
+          openhand = True
+        if j>0 and j<5:
+          move = True
+          tx = release_pose.x
+          ty = release_pose.y
+          tz = release_pose.z+0.025*j
+      if close or openhand:
+        act = 'close'
+        if openhand:
+          act = 'open'
+        m = pyrobot.set_gripper(action=act,arm='left',duration_s=1.5)
+        actions = actions + [{'phase':phase,'waypoint':j,'gripper':act,'result':m}]
+        if m.success:
+          s = pyrobot.get_state(arm='left')
+          checks = checks + [{'phase':phase,'waypoint':j,'state':s}]
+          if s.success:
+            if close:
+              holding = 'unknown'
+              if s.data.opening_ratio is None or s.data.opening_ratio>=0.5:
+                ready = False
+                status = 'grasp opening unverified'
+              else:
+                grip_z = s.data.ee_pose.z
+                grip_ratio = s.data.opening_ratio
+            if openhand:
+              holding = 'release commanded; contact unknown'
+              if s.data.opening_ratio is None or s.data.opening_ratio<0.95:
+                ready = False
+                status = 'release opening unverified'
+              else:
+                release_pose = s.data.ee_pose
+          else:
+            ready = False
+            status = 'gripper state failed'
+        else:
+          ready = False
+          status = 'gripper command failed'
+      if move and ready:
+        if phase==0 and j==0:
+          e = initial.data[0].ee_pose
+        else:
+          e = s.data.ee_pose
+        sx = e.x
+        sy = e.y
+        sz = e.z
+        distance = float(np.sqrt((tx-sx)*(tx-sx)+(ty-sy)*(ty-sy)+(tz-sz)*(tz-sz)))
+        steps = min(8,max(1,int(distance/0.025)+1))
+        if phase==0 and j<7:
+          steps = min(8,max(1,int(distance/0.035)+1))
+        if phase==0 and j==0:
+          steps = 8
+        for i in range(8):
+          if i<steps and ready:
+            t = float(i+1)/steps
+            fx = qx
+            fy = qy
+            fz = qz
+            fw = qw
+            if phase==0 and j==0:
+              fx = (1-t)*aqx+t*qx
+              fy = (1-t)*aqy+t*qy
+              fz = (1-t)*aqz+t*qz
+              fw = (1-t)*aqw+t*qw
+              norm = float(np.sqrt(fx*fx+fy*fy+fz*fz+fw*fw))
+              fx = fx/norm
+              fy = fy/norm
+              fz = fz/norm
+              fw = fw/norm
+            if phase==7:
+              fx = release_pose.qx
+              fy = release_pose.qy
+              fz = release_pose.qz
+              fw = release_pose.qw
+            px = sx+t*(tx-sx)
+            py = sy+t*(ty-sy)
+            pz = sz+t*(tz-sz)
+            pose = Pose6D(x=px,y=py,z=pz,qx=fx,qy=fy,qz=fz,qw=fw)
+            m = pyrobot.move_to_pose(target_pose=pose,duration_s=1.5,arm='left')
+            actions = actions + [{'phase':phase,'waypoint':j,'step':i,'target':pose,'result':m}]
+            if m.success:
+              s = pyrobot.get_state(arm='left')
+              if s.success:
+                e = s.data.ee_pose
+                err = float(np.sqrt((e.x-px)*(e.x-px)+(e.y-py)*(e.y-py)+(e.z-pz)*(e.z-pz)))
+                dot = abs(e.qx*fx+e.qy*fy+e.qz*fz+e.qw*fw)
+                angle = float(2*np.arccos(np.clip(dot,0.0,1.0)))
+                checks = checks + [{'phase':phase,'waypoint':j,'step':i,'error':err,'angle':angle,'opening_ratio':s.data.opening_ratio}]
+                if err>0.012 or angle>0.12:
+                  ready = False
+                  status = 'motion tracking unverified'
+                if phase>0 and phase<7:
+                  if s.data.opening_ratio is None or abs(s.data.opening_ratio-grip_ratio)>0.12:
+                    ready = False
+                    status = 'grip changed'
+                if phase==7:
+                  retreat_distance = float(np.sqrt((e.x-release_pose.x)*(e.x-release_pose.x)+(e.y-release_pose.y)*(e.y-release_pose.y)+(e.z-release_pose.z)*(e.z-release_pose.z)))
+              else:
+                checks = checks + [{'phase':phase,'waypoint':j,'state':s}]
+                ready = False
+                status = 'state failed'
+            else:
+              ready = False
+              status = 'motion failed'
+    if phase==7 and j==4 and ready:
+      if retreat_distance is not None and retreat_distance>=0.07:
+        status = 'released and retreated; stability and contact unverified'
+        holding = 'open and retreated; contact unverified'
+      else:
+        ready = False
+        status = 'retreat distance unverified'
+final_state = pyrobot.get_state(arm='dual')
+if initial.success and final_state.success:
+  right_delta = list(np.asarray(final_state.data[1].joint_positions)-np.asarray(initial.data[1].joint_positions))
+if final_center is not None and target is not None:
+  checks = checks + [{'phase':'final','horizontal_error':float(np.sqrt((final_center[0]-target[0])*(final_center[0]-target[0])+(final_center[1]-target[1])*(final_center[1]-target[1])))}]
+if black_final is not None and black0 is not None:
+  checks = checks + [{'phase':'black_delta','delta':[black_final[0]-black0[0],black_final[1]-black0[1]]}]
+result = {'status':status,'holding':holding,'initial_state':initial,'frames':frames,'red_center':red0,'black_center':black0,'target':target,'actions':actions,'checks':checks,'lift_height':lift_height,'final_center':final_center,'black_final':black_final,'final_state':final_state,'right_joint_delta':right_delta,'retreat_distance':retreat_distance}

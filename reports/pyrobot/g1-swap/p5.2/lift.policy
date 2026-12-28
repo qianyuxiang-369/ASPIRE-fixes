@@ -1,0 +1,46 @@
+o = pyrobot.capture("head").data
+k = o.intrinsics
+p = o.camera_pose
+d = o.depth
+rgb = o.rgb
+grid = np.indices((k.height,k.width))
+v = grid[0]
+u = grid[1]
+a = (u-k.cx)*d/k.fx
+b = (v-k.cy)*d/k.fy
+i = p.qx
+j = p.qy
+h = p.qz
+w = p.qw
+x = p.x+(1-2*j*j-2*h*h)*a+2*(i*j-w*h)*b+2*(i*h+w*j)*d
+y = p.y+2*(i*j+w*h)*a+(1-2*i*i-2*h*h)*b+2*(j*h-w*i)*d
+z = p.z+2*(i*h-w*j)*a+2*(j*h+w*i)*b+(1-2*i*i-2*j*j)*d
+red = (rgb[:,:,0]>100)*(rgb[:,:,1]<50)*(rgb[:,:,2]<60)*np.isfinite(z)
+near = (np.abs(y-np.median(y[red]))<0.047)*(np.abs(x-np.median(x[red]))<0.065)
+top = np.percentile(z[near],98)
+lid = near*(z>top-0.006)*(z<top+0.003)
+cx = (np.percentile(x[lid],1)+np.percentile(x[lid],99))/2
+cy = (np.percentile(y[lid],1)+np.percentile(y[lid],99))/2
+floor = np.median(z[near*(z<top-0.09)])
+cz = (top+floor)/2
+q = np.sqrt(0.5)
+log = []
+ok = True
+poses = [(cx,cy+0.285,cz+0.012,1.6),(max(cx,0.68),cy+0.10,cz,1.1),(cx,cy,cz,0.8),(max(cx+0.08,0.768),cy,cz+0.134,1.2),(cx,cy,cz,1.2),(max(cx,0.68),cy+0.13,cz,1.3)]
+for step in range(6):
+    X = poses[step][0]
+    Y = poses[step][1]
+    Z = poses[step][2]
+    t = poses[step][3]
+    if ok:
+        if step==3:
+            grip = pyrobot.set_gripper("close","left",0.6)
+            log = log+[grip]
+        if step==5:
+            release = pyrobot.set_gripper("open","left",0.6)
+            log = log+[release]
+        r = pyrobot.move_to_pose(Pose6D(float(X-0.102),float(Y+0.05),float(Z),q,0.0,q,0.0),t,"left")
+        state = pyrobot.get_state("left").data
+        log = log+[r,state]
+        ok = r.success
+result = [cx,cy,cz,top,floor,log]

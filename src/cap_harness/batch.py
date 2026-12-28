@@ -270,6 +270,10 @@ def _task_horizon(benchmark: str, suite: str, task_id: int) -> int:
     """The episode length the task's own benchmark states, else the flat default."""
     from cap_harness.run import DEFAULT_MAX_STEPS
 
+    if benchmark == "pyrobot-sim":
+        from cap_harness.pyrobot.benchmark import HORIZON
+
+        return HORIZON
     if benchmark == "robosuite":
         from cap_harness.robosuite.registry import RobosuiteTaskRegistry
 
@@ -290,8 +294,8 @@ def run_seeds(
     workers: int = 1,
     recycle_after: int = DEFAULT_RECYCLE_AFTER,
     max_steps: int | None = None,
-    camera_width: int = 800,
-    camera_height: int = 512,
+    camera_width: int | None = None,
+    camera_height: int | None = None,
     init_mode: str = "saved",
     flat_layout: bool = False,
     capture_videos: bool = True,
@@ -305,9 +309,12 @@ def run_seeds(
     Results stream to ``results_jsonl`` as they land, so an interrupted sweep
     leaves the seeds it finished on disk rather than nothing at all.
     """
-    if benchmark not in {"libero-pro", "robosuite"}:
+    from cap_harness.environments import camera_size
+
+    camera_width, camera_height = camera_size(benchmark, camera_width, camera_height)
+    if benchmark not in {"libero-pro", "robosuite", "pyrobot-sim"}:
         raise ValueError(
-            f"run-batch does not accept {benchmark}: only libero-pro and robosuite "
+            f"run-batch does not accept {benchmark}: only libero-pro, pyrobot-sim and robosuite "
             "support worker reuse. Use a fresh `cap-harness run` process for each episode."
         )
     if init_mode not in {"saved", "seeded"}:

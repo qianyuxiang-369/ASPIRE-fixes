@@ -51,6 +51,10 @@ class SwapSimulation(MujocoG1):
             model.joint(n).qposadr[0] for n in ("thumb", "finger1", "finger2", "finger3", "finger4")
         ]
         self.on_step = None
+        self.red_origin = model.body("red").pos.copy()
+        self.motion_steps = 0
+        self.max_steps = None
+        self.truncated = False
         self.active = None
         self.renderers = {}
 
@@ -100,10 +104,14 @@ class SwapSimulation(MujocoG1):
         self.active = asyncio.Event()
         try:
             for i in range(1, count + 1):
+                if self.max_steps is not None and self.motion_steps >= self.max_steps:
+                    self.truncated = True
+                    return {"result": False, "message": "Simulator step limit reached"}
                 if self.active.is_set():
                     return {"result": False, "cancelled": True}
                 t = i / count
                 self.step(start + delta * (t * t * (3 - 2 * t)))
+                self.motion_steps += 1
                 if i % 5 == 0:
                     await asyncio.sleep(0)
             return {"result": True}

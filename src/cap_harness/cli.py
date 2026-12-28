@@ -141,7 +141,7 @@ def build_parser() -> argparse.ArgumentParser:
     run = subparsers.add_parser("run", help="execute and record one Code-as-Policy episode")
     run.add_argument(
         "--benchmark",
-        choices=("behavior", "libero-pro", "robosuite", "yam_real"),
+        choices=("behavior", "libero-pro", "pyrobot-sim", "robosuite", "yam_real"),
         default="libero-pro",
     )
     run.add_argument("--suite", required=True)
@@ -174,8 +174,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="episode length in control ticks; defaults to the horizon the task's own "
         "benchmark states, or 1000 where none is stated",
     )
-    run.add_argument("--camera-width", type=int, default=800)
-    run.add_argument("--camera-height", type=int, default=512)
+    run.add_argument("--camera-width", type=int)
+    run.add_argument("--camera-height", type=int)
     run.add_argument(
         "--model-trace",
         type=Path,
@@ -204,7 +204,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     batch.add_argument(
         "--benchmark",
-        choices=("libero-pro", "robosuite"),
+        choices=("libero-pro", "pyrobot-sim", "robosuite"),
         default="libero-pro",
     )
     batch.add_argument("--suite", required=True)
@@ -274,8 +274,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="episode length in control ticks; defaults to the horizon the task's own "
         "benchmark states, or 1000 where none is stated",
     )
-    batch.add_argument("--camera-width", type=int, default=800)
-    batch.add_argument("--camera-height", type=int, default=512)
+    batch.add_argument("--camera-width", type=int)
+    batch.add_argument("--camera-height", type=int)
     batch.add_argument(
         "--init-mode",
         choices=("saved", "seeded"),
@@ -287,7 +287,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
-    return build_parser().parse_args(argv)
+    args = build_parser().parse_args(argv)
+    if args.command in {"run", "run-batch"}:
+        from cap_harness.environments import camera_size
+
+        args.camera_width, args.camera_height = camera_size(
+            args.benchmark, args.camera_width, args.camera_height
+        )
+    return args
 
 
 def _doctor_command(args: argparse.Namespace) -> int:
@@ -485,8 +492,7 @@ def _safe_error_message(exc: BaseException) -> str:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = build_parser()
-    args = parser.parse_args(argv)
+    args = parse_args(argv)
     handler: Any = args.handler
     try:
         return int(handler(args))

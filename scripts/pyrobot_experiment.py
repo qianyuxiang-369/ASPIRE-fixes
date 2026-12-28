@@ -107,10 +107,15 @@ def run_agent(port, prompt, out, provider, model):
 
 
 def run_client(url, args, prompt):
-    out = args.out
+    # Keep the ephemeral port reserved until the child owns the same socket.
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
-        port = str(sock.getsockname()[1])
+        return _run_client(url, args, prompt, sock)
+
+
+def _run_client(url, args, prompt, sock):
+    out = args.out
+    port = str(sock.getsockname()[1])
     addr = f"http://127.0.0.1:{port}"
     cmd = [
         ROOT / ".venv-pyrobot/bin/python",
@@ -120,8 +125,8 @@ def run_client(url, args, prompt):
         "cap_harness.pyrobot.server",
         "--backend-url",
         url,
-        "--port",
-        port,
+        "--listen-fd",
+        str(sock.fileno()),
         "--log-dir",
         out / "run",
         "--timeout-s",
@@ -135,7 +140,7 @@ def run_client(url, args, prompt):
         cmd.append("--allow-motion")
     with (
         (out / "server.log").open("x") as log,
-        subprocess.Popen(cmd, stdout=log, stderr=log) as proc,
+        subprocess.Popen(cmd, stdout=log, stderr=log, pass_fds=(sock.fileno(),)) as proc,
         httpx.Client(trust_env=False, timeout=240) as client,
     ):
         try:
@@ -185,11 +190,15 @@ def save_execution(out, info, score=None):
         )
         for e in runs
     ]
+    # MCP schema rejections happen before dispatch, so the server logs no program.
+    if not runs and info.get("mode") == "replay" and not info["program_ok"]:
+        reply = json.loads((out / "reply.json").read_text())
+        info["rejection"] = reply["result"]["content"][0]["text"]
     if score is not None:
         (out / "score.json").write_text(json.dumps(score, indent=2))
         info["task_success"] = score["success"]
     (out / "execution.json").write_text(json.dumps(info, ensure_ascii=False, indent=2))
-    if info.get("agent_exit") or not runs:
+    if info.get("agent_exit") or (not runs and "rejection" not in info):
         raise SystemExit(f"Experiment incomplete. Check logs in {out}")
 
 

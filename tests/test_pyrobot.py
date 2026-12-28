@@ -1214,9 +1214,17 @@ else:
 
 
 @pytest.mark.parametrize(
-    "sig,diagnose", [(signal.SIGINT, False), (signal.SIGTERM, False), (signal.SIGTERM, True)]
+    "sig,diagnose,inherit",
+    [
+        (signal.SIGINT, False, False),
+        (signal.SIGTERM, False, False),
+        (signal.SIGTERM, True, False),
+        (signal.SIGINT, False, True),
+    ],
 )
-def test_signal_stops_active_motion_releases_session_and_logs_failure(tmp_path, sig, diagnose):
+def test_signal_stops_active_motion_releases_session_and_logs_failure(
+    tmp_path, sig, diagnose, inherit
+):
     started = threading.Event()
     heartbeat = threading.Event()
     stop_seen = threading.Event()
@@ -1278,29 +1286,32 @@ def test_signal_stops_active_motion_releases_session_and_logs_failure(tmp_path, 
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
-        url = f"http://127.0.0.1:{port}"
-        trace_path = tmp_path / "trace.jsonl"
-        entry = ["-m", "cap_harness.pyrobot.server"]
-        if diagnose:
-            script = Path(__file__).parents[1] / "scripts/diagnose_pyrobot.py"
-            entry = [str(script), "--trace-file", str(trace_path)]
-        proc = subprocess.Popen(
-            [
-                sys.executable,
-                "-I",
-                *entry,
-                "--backend-url",
-                backend,
-                "--port",
-                str(port),
-                "--allow-motion",
-                "--log-dir",
-                str(log_dir),
-            ],
-            stderr=subprocess.PIPE,
-            text=True,
-            start_new_session=True,
-        )
+            address = ["--listen-fd", str(sock.fileno())] if inherit else ["--port", str(port)]
+            if not inherit:
+                sock.close()
+            url = f"http://127.0.0.1:{port}"
+            trace_path = tmp_path / "trace.jsonl"
+            entry = ["-m", "cap_harness.pyrobot.server"]
+            if diagnose:
+                script = Path(__file__).parents[1] / "scripts/diagnose_pyrobot.py"
+                entry = [str(script), "--trace-file", str(trace_path)]
+            proc = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-I",
+                    *entry,
+                    "--backend-url",
+                    backend,
+                    *address,
+                    "--allow-motion",
+                    "--log-dir",
+                    str(log_dir),
+                ],
+                pass_fds=(sock.fileno(),) if inherit else (),
+                stderr=subprocess.PIPE,
+                text=True,
+                start_new_session=True,
+            )
         try:
             deadline = time.monotonic() + 20
             while proc.poll() is None and time.monotonic() < deadline:
@@ -1400,7 +1411,8 @@ def test_run_recorder_persists_artifacts(station, tmp_path):
             )
             return response.json()["result"]
 
-        res = rpc("cap_run_program", code='shot = pyrobot.capture("head")\nresult = shot')
+        code = 'shot = pyrobot.capture("head")\nresult = shot\n\n'
+        res = rpc("cap_run_program", code=code)
         ref = res["structuredContent"]["result"]["data"]["depth"]["ref"]
         rpc("cap_read_array", ref=ref, offset=0, length=16)
 
@@ -1409,9 +1421,7 @@ def test_run_recorder_persists_artifacts(station, tmp_path):
     events = [json.loads(line) for line in (run_dir / "events.jsonl").read_text().splitlines()]
     assert [e["tool"] for e in events] == ["cap_run_program", "cap_read_array"]
     assert events[0]["session_status"]["state"] == "last_success"
-    assert (run_dir / events[0]["policy_file"]).read_text().strip() == (
-        'shot = pyrobot.capture("head")\nresult = shot'
-    )
+    assert (run_dir / events[0]["policy_file"]).read_bytes() == code.encode()
     assert len(events[0]["image_files"]) == 1
     assert (run_dir / events[0]["image_files"][0]).is_file()
     assert "omitted" in events[1]["result"]["base64"]
@@ -1426,10 +1436,8 @@ def test_run_recorder_persists_artifacts(station, tmp_path):
         assert fresh.recorder.root.parent == log_dir
         assert fresh.recorder.root != run_dir
         assert policy(fresh, "result = 2")["ok"]
-        assert (run_dir / "policies" / "0001.py").read_text().strip() == (
-            'shot = pyrobot.capture("head")\nresult = shot'
-        )
-        assert (fresh.recorder.root / "policies" / "0001.py").read_text().strip() == "result = 2"
+        assert (run_dir / "policies" / "0001.py").read_bytes() == code.encode()
+        assert (fresh.recorder.root / "policies" / "0001.py").read_bytes() == b"result = 2"
         assert fresh.call("cap_read_array", dict(ref=ref)).isError
         rgb_ref = res["structuredContent"]["result"]["data"]["rgb"]["ref"]
         assert not policy(fresh, f"result = load_observation('{rgb_ref}')")["ok"]

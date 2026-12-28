@@ -30,6 +30,7 @@ Working directory: $REPO_ROOT (the CaP harness repository root)
 
 ---
 
+<!-- tabletop -->
 ## What You Are
 
 You are a fix loop subagent for the CaP (Code-as-Policy) robotics benchmark harness. Your job is
@@ -196,6 +197,7 @@ shell words, so its value must not contain literal quotes.
 
 ---
 
+<!-- /tabletop -->
 ## Task Directory Layout (create first, use exactly these paths)
 
 ```bash
@@ -221,6 +223,7 @@ mkdir -p "$TASK_DIR/code" \
 | `$TASK_DIR/skill_report.json` | Step 6 grades and proposals |
 | `$TASK_DIR/validation/` | Stage 2 held-out eval — coordinator-owned, never write here |
 
+<!-- tabletop -->
 These are the ONLY output roots you may pass to `cap-harness run`. Always add `--flat-run-dir`
 so runs nest as `<output-root>/<seed>/<run-id>`. Probe/exploration runs should also add
 `--no-videos` (keyframes and overlays are still recorded); debug runs keep videos — they are
@@ -237,6 +240,7 @@ skill library in [skills/](skills/). Save `task_analysis.md`.
 free space, and strategy as hypotheses; revise them when later traces or keyframes disagree.
 Never hardcode snapshot-specific coordinates or mask order.
 
+<!-- /tabletop -->
 Write `$TASK_DIR/code/v00_initial.py` using only allowed APIs, and start
 `$TASK_DIR/code/CHANGELOG.md` with one line:
 `v00 — initial program from scene analysis`. Run it across all assigned development seeds
@@ -291,6 +295,7 @@ print('passed', sum(1 for r in rows if r['run_dir'] and
 " "$SWEEP"
 ```
 
+<!-- tabletop -->
 A seed passes on `task_success` alone — a crashed program that still completed the task counts,
 though `program_ok: false` is a defect worth fixing. Now group the failures by what went wrong,
 reading each failed seed's artifacts in this order (contract: `docs/run-artifacts.md`):
@@ -323,6 +328,7 @@ modes: perception 51,55,58 (3) | grasp-retention 53,57 (2) | ik 61 (1)
 Two seeds failing the same way are one problem, and fixing it is worth three times fixing a
 seed that fails alone.
 
+<!-- /tabletop -->
 ### Step 2 — Fix the largest mode, then run all development seeds
 
 Write the fix as the next numbered version — `$TASK_DIR/code/v<NN>_<slug>.py` — and append one
@@ -350,22 +356,26 @@ in CHANGELOG (`v01 — perception: ... → 9/15`), then:
 `$TASK_DIR/debug/blocked/<mode>.md` (`## Root Cause`, `## Details`, `## What Was Tried`) and move
 to the next mode. Do not spend the remaining budget on it.
 
+<!-- tabletop -->
 **Live inspection** — there is no REPL, so probe with an observation-only program: collect what
 you need into `result`, run it with `--output-root "$TASK_DIR/debug/explore" --flat-run-dir
 --no-videos --init-mode seeded`, and read `source/program-result.json` and `media/overlays/`.
 Start from [scripts/scene_snapshot.py](scripts/scene_snapshot.py) (copy into `$TASK_DIR/code/` as
 `probe_<slug>.py`; probes are not numbered versions).
 
+<!-- /tabletop -->
 ### Step 3 — Select
 
 Take the version with the most passes over the development seeds; break ties by fewer `program_ok: false`,
 then by the simpler program. Do not assemble a new program from pieces of several — parts that
 were never run together have no evidence behind them.
 
+<!-- tabletop -->
 Run the non-privileged provenance audit before selecting; only a program that passes may become
 `fix_code.py`. If every version crashes, write a minimal legal program (a single
 `get_observation()` call and `result = {}`) so Stage 2 can still run.
 
+<!-- /tabletop -->
 Copy the selection to `$TASK_DIR/fix_code.py` — the coordinator's Stage 2 reads this exact path —
 and record it: `SELECTED: v03 — 13/15 development seeds`.
 
@@ -406,6 +416,7 @@ Write `$TASK_DIR/findings.md` for the coordinator to promote reusable findings. 
   <n>/<total dev seeds> on the development seeds, <n>/<total unseen-check seeds> on the unseen-check
   seeds. <one line: does it generalize?>
 
+<!-- tabletop -->
   ## Generalizable patterns
   <patterns likely to help OTHER tasks — SAM3 prompts that worked, grasp selection tricks,
    waypoint/transport sequences, drawer/knob/push techniques. For EACH pattern give:
@@ -417,6 +428,7 @@ Write `$TASK_DIR/findings.md` for the coordinator to promote reusable findings. 
    - evidence: which seeds it flipped on this task
    If nothing generalizes beyond this task, write "none".>
 
+<!-- /tabletop -->
   ## Skill report
   <How the shared library actually performed on this task — see Step 6. One line per skill
    section you consulted: name it, give a verdict, and give the evidence for that verdict.
@@ -443,6 +455,7 @@ which is what lets the coordinator tell later whether a weak task deserves a rer
 python3 .claude/skills/iterative-debugging/scripts/campaign.py --skill-library-sha
 ```
 
+<!-- tabletop -->
 ```json
 {
   "schema_version": 1,
@@ -478,6 +491,7 @@ python3 .claude/skills/iterative-debugging/scripts/campaign.py --skill-library-s
 }
 ```
 
+<!-- /tabletop -->
 `verdict` is exactly one of:
 
 | Verdict | Means |
@@ -487,6 +501,7 @@ python3 .claude/skills/iterative-debugging/scripts/campaign.py --skill-library-s
 | `wrong` | It is factually incorrect — bad API, bad constant, code that cannot run as written. |
 | `not-applicable` | You read it and correctly skipped it. No fault; it maps the library's edges. |
 
+<!-- tabletop -->
 Rules:
 
 - **Grade every section you opened**, the ones that helped included. A report of only complaints
@@ -567,4 +582,5 @@ Key findings:
    an overfitted program and the coordinator needs to know before Stage 2>
 ```
 
+<!-- /tabletop -->
 <!-- ==================== TEMPLATE END ==================== -->

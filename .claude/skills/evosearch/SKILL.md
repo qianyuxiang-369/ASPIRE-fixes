@@ -11,6 +11,11 @@ multi-candidate search finds strategies the single-pass fix loop misses. It buil
 to beat, seeded verbatim as `candidate_A`. LIBERO-Pro runs use `--init-mode seeded` so
 development seeds 51–65 and held-out seeds 1–50 are distinct scenes.
 
+For `pyrobot-sim`, use the [PyRobot profile](../iterative-debugging/pyrobot-sim.md) with
+this workflow, including the SDK snapshot and the isolated client interpreter. Give the
+actor the exact Fix file, development partition and a separate Stage 2 output root. See the
+[G1-swap commands](../../../docs/pyrobot-g1-swap.md).
+
 ## Setup
 
 1. Complete benchmark setup for the target embodiment (`docs/libero-pro.md`,

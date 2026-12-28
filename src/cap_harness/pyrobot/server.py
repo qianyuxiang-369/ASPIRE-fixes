@@ -9,6 +9,7 @@ import http.client
 import inspect
 import json
 from pathlib import Path
+import socket
 import sys
 import time
 from typing import Any
@@ -338,6 +339,7 @@ def run_server(
     *,
     host: str = "127.0.0.1",
     port: int = 8223,
+    listen_fd: int | None = None,
     log_dir: str | Path | None = None,
     on_shutdown: Callable[[], None] | None = None,
 ) -> None:
@@ -349,7 +351,12 @@ def run_server(
             super().handle_exit(sig, frame)
 
     app = create_app(session, log_dir=log_dir, on_shutdown=on_shutdown)
-    _PyRobotServer(uvicorn.Config(app, host=host, port=port)).run()
+    server = _PyRobotServer(uvicorn.Config(app, host=host, port=port))
+    if listen_fd is None:
+        server.run()
+    else:
+        with socket.socket(fileno=listen_fd) as sock:
+            server.run(sockets=[sock])
 
 
 def _verify_g1_mujoco(url: str, timeout: float) -> None:
@@ -400,7 +407,11 @@ def main():
         action="store_true",
         help="Expose simulator ground truth via get_station (requires --g1-mujoco and a station)",
     )
-    parser.add_argument("--port", type=int, default=8223)
+    address = parser.add_mutually_exclusive_group()
+    address.add_argument("--port", type=int, default=8223)
+    address.add_argument(
+        "--listen-fd", type=int, help="Inherit a bound socket from the local experiment runner"
+    )
     parser.add_argument(
         "--allow-motion",
         action="store_true",
@@ -432,6 +443,7 @@ def main():
             session,
             host="127.0.0.1",
             port=args.port,
+            listen_fd=args.listen_fd,
             log_dir=args.log_dir,
             on_shutdown=robot.close,
         )

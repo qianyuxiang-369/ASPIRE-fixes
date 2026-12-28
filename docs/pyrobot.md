@@ -2,6 +2,17 @@
 
 PyRobot 服务持有一个独占的 `pyrobot_sdk.Robot` 会话，在本机无损提供 MCP 工具。策略通过 `cap_run_program(code=...)` 或直接工具 `cap_sdk__<方法名>` 调用 `pyrobot-sdk 0.1.0` 的 11 个标准接口及 3 个 G1 MuJoCo 扩展，不改写坐标系、单位、四元数顺序或夹爪开度，不附加客户端限幅或隐式复检。标准接口受本次会话的 `supported_apis` 和运动权限约束。仿真扩展见下文。
 
+## 按目标选择入口
+
+| 目标 | 使用说明 |
+|---|---|
+| 用自然语言在 G1-swap 仿真中生成、修订和验证策略 | [原生 Fix Loop](pyrobot-g1-swap.md#原生-fix-loop) |
+| 离线复现已有策略并核对评分 | [P6.1 策略和实验记录](../reports/pyrobot/g1-swap/README.md) |
+| 控制变量、批量回放和跨轮对照 | [CSV 对照实验](pyrobot-study.md) |
+| 离线检查末端目标、归档程序和比对能力 | [运动学预检](pyrobot-preflight.md) · [部署工具](pyrobot-deployment.md) |
+
+前两项只用本机仿真。无需启动真机服务或提供设备地址。离线预检和仿真成绩均不能替代真机验收。
+
 ## B4.3 实验基线
 
 标签 `pyrobot-b4.3` 固定了 `src/cap_harness/pyrobot/` 中的适配层、工具说明和策略执行规则，以及 `scripts/start_pyrobot_agent.sh` 中的基础提示词。复现该基线请使用标签内的安装脚本及依赖表，配套 wheel 为 `ebe98355`、后端为 `8143eab` 加随包深度补丁。下文描述后续的 Flat60 修订。新任务的目标、参考答案和评分阈值留在实验侧。基线不包含第三方软件包、模型权重或本机配置。

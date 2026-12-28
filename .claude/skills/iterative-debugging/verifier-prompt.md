@@ -36,6 +36,7 @@ proposals, so that whether you succeed says something about the skills rather th
 
 ---
 
+<!-- tabletop -->
 ## Ground rules
 
 **Never run `rm`, and never run anything else that needs a human to approve it.** A campaign runs
@@ -85,6 +86,7 @@ hiding one corrupts the library.
 
 ---
 
+<!-- /tabletop -->
 ## Budget — deliberately tight
 
 | | |
@@ -99,6 +101,7 @@ would be measuring your persistence rather than the skill.
 
 ---
 
+<!-- tabletop -->
 ## Procedure
 
 ### 1. Read the skills, then the scene
@@ -124,6 +127,7 @@ CUDA_VISIBLE_DEVICES=$GPU MUJOCO_EGL_DEVICE_ID=$GPU \
   > "$VERIFY_DIR/logs/probe.log" 2>&1
 ```
 
+<!-- /tabletop -->
 ### 2. Write `v01` from the skills
 
 Write `$VERIFY_DIR/code/v01_from_skills.py`, applying the library and the proposals as literally

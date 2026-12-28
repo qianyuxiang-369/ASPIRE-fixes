@@ -182,7 +182,7 @@ def dangling_refs(files: dict[str, str]) -> list[str]:
         return re.sub(r"[`*~]", "", text).strip().lower()
 
     headings = {
-        name: {normalise(h) for h in re.findall(r"^#{2,3} (.+)$", text, re.MULTILINE)}
+        name: {normalise(h) for h in re.findall(r"^#{1,3} (.+)$", text, re.MULTILINE)}
         for name, text in files.items()
     }
     found = []

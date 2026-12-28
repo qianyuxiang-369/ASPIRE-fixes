@@ -1,0 +1,35 @@
+frame = pyrobot.capture("head").data
+intr = frame.intrinsics
+pose = frame.camera_pose
+d = frame.depth
+grid = np.indices(d.shape)
+rows = grid[0]
+cols = grid[1]
+bright = (frame.rgb[:,:,0] > 225) * (frame.rgb[:,:,1] > 225) * (frame.rgb[:,:,2] > 215)
+valid = (d > 0) * (d < 1.2) * (rows > intr.cy)
+u = (cols[valid] - intr.cx) * d[valid] / intr.fx
+v = (rows[valid] - intr.cy) * d[valid] / intr.fy
+w = d[valid]
+a = pose.qx
+b = pose.qy
+c = pose.qz
+s = pose.qw
+x = pose.x + (1-2*(b*b+c*c))*u + 2*(a*b-c*s)*v + 2*(a*c+b*s)*w
+y = pose.y + 2*(a*b+c*s)*u + (1-2*(a*a+c*c))*v + 2*(b*c-a*s)*w
+z = pose.z + 2*(a*c-b*s)*u + 2*(b*c+a*s)*v + (1-2*(a*a+b*b))*w
+table = np.median(z[bright[valid]])
+top = np.percentile(z[z > table + 0.01], 97)
+lid = np.abs(z-top) < 0.002
+mid = (np.min(y[lid]) + np.max(y[lid])) / 2
+r = frame.rgb[:,:,0][valid]
+g = frame.rgb[:,:,1][valid]
+red = (r > 85) * (r > 2.0*g)
+body = (z > table + 0.01) * (z < top - 0.01)
+lc = lid * (y > mid)
+rc = lid * (y <= mid)
+left = [float(np.median(x[lc])), float(np.median(y[lc])), float((table+top)/2)]
+right = [float(np.median(x[rc])), float(np.median(y[rc])), float((table+top)/2)]
+if np.mean(red[body * (y > mid)]) > np.mean(red[body * (y <= mid)]):
+    result = {"red": left, "black": right}
+else:
+    result = {"red": right, "black": left}

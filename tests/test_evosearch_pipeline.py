@@ -228,3 +228,99 @@ def test_analyzer_counts_failed_spans(tmp_path: Path):
     signals = analyzer.extract_signals(trial)
     assert signals["failed_spans"]["solve_ik"] == 1
     assert signals["motion_calls"] == 2
+
+
+def test_pyrobot_search_reuses_only_matching_finalized_trials(tmp_path, monkeypatch):
+    import sys
+
+    from cap_harness.pyrobot import benchmark
+
+    evaluator = load_script("evosearch_eval")
+    monkeypatch.setattr(benchmark, "simulation_fingerprint", lambda: "current")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "eval",
+            "--iter-dir",
+            str(tmp_path),
+            "--benchmark",
+            "pyrobot-sim",
+            "--suite",
+            "example",
+            "--task-id",
+            "0",
+            "--sim-gpus",
+            "0",
+            "--trial-seeds",
+            "51",
+        ],
+    )
+    candidate = tmp_path / "candidate_A"
+    run = write_outcome(
+        candidate / "eval",
+        "pyrobot-sim",
+        "example",
+        51,
+        "done",
+        task_success=False,
+        program_ok=True,
+    )
+    (candidate / "code.py").write_text("result = {}")
+    stamp_run_identity(
+        run,
+        "result = {}",
+        init_mode="saved",
+        max_steps=benchmark.HORIZON,
+        camera_width=1280,
+        camera_height=800,
+    )
+    path = run / "run.json"
+    meta = json.loads(path.read_text())
+    meta.update(
+        seed=51,
+        suite="example",
+        task_id=0,
+        benchmark="pyrobot-sim",
+        status="finalized",
+        simulation={"sha256": "current"},
+    )
+    path.write_text(json.dumps(meta))
+    (run / "media/videos").mkdir(parents=True)
+    (run / "media/videos/overview.mp4").write_bytes(b"test")
+    calls = []
+    monkeypatch.setattr(
+        evaluator.subprocess,
+        "run",
+        lambda *a, **kw: calls.append(a) or evaluator.subprocess.CompletedProcess(a, 1),
+    )
+    assert evaluator.main() == 0 and not calls
+    monkeypatch.setattr(benchmark, "simulation_fingerprint", lambda: "changed")
+    assert evaluator.main() == 1 and len(calls) == 1
+    assert not (tmp_path / "iter_summary.json").exists()
+
+
+def test_analyzer_uses_selected_trial_and_nested_pyrobot_calls(tmp_path):
+    analyzer = load_script("analyze_evosearch_traces")
+    run = write_outcome(
+        tmp_path / "eval", "pyrobot-sim", "example", 51, "selected", task_success=False
+    )
+    write_outcome(tmp_path / "eval", "pyrobot-sim", "example", 51, "other", task_success=True)
+    row = dict(seed=51, run_dir=str(run), task_success=False)
+    (tmp_path / "eval_results.json").write_text(json.dumps({"trial_results": [row]}))
+    call = run / "trace/calls/call-000001-pyrobot-simulation"
+    call.mkdir(parents=True)
+    (call / "output.json").write_text(
+        json.dumps(
+            {
+                "calls": [
+                    {"tool": "pyrobot.set_gripper", "ok": True},
+                    {"tool": "pyrobot.move_by_pose", "ok": False},
+                ]
+            }
+        )
+    )
+    (trial,) = analyzer.load_trials(tmp_path / "eval")
+    sig = analyzer.extract_signals(trial)
+    assert not sig["success"] and sig["motion_calls"] == sig["gripper_calls"] == 1
+    assert sig["failed_spans"] == {"move_by_pose": 1}

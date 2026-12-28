@@ -1,0 +1,636 @@
+task,batch,seed,program,success,protocol,error,collision,red,black,stable,released,red_mm,black_mm,height_mm,black_move
+task_0,initial,51,False,False,False,unsupported syntax FunctionDef,False,False,False,,,,,,0.0096
+task_0,initial,52,False,False,False,unsupported syntax FunctionDef,False,False,False,,,,,,0.0086
+task_0,initial,53,False,False,False,unsupported syntax FunctionDef,False,False,False,,,,,,0.0076
+task_0,initial,54,False,False,False,unsupported syntax FunctionDef,False,False,False,,,,,,0.0143
+task_0,initial,55,False,False,False,unsupported syntax FunctionDef,False,False,False,,,,,,0.0066
+task_0,initial,56,False,False,False,unsupported syntax FunctionDef,False,False,False,,,,,,0.0053
+task_0,initial,57,False,False,False,unsupported syntax FunctionDef,False,False,False,,,,,,0.0081
+task_0,initial,58,False,False,False,unsupported syntax FunctionDef,False,False,False,,,,,,0.0073
+task_0,initial,59,False,False,False,unsupported syntax FunctionDef,False,False,False,,,,,,0.006
+task_0,initial,60,False,False,False,unsupported syntax FunctionDef,False,False,False,,,,,,0.0095
+task_0,initial,61,False,False,False,unsupported syntax FunctionDef,False,False,False,,,,,,0.0055
+task_0,initial,62,False,False,False,unsupported syntax FunctionDef,False,False,False,,,,,,0.0091
+task_0,initial,63,False,False,False,unsupported syntax FunctionDef,False,False,False,,,,,,0.0058
+task_0,initial,64,False,False,False,unsupported syntax FunctionDef,False,False,False,,,,,,0.0085
+task_0,initial,65,False,False,False,unsupported syntax FunctionDef,False,False,False,,,,,,0.0091
+task_0,v01,51,True,True,True,,False,False,False,,,2.7851,2.8349,,0.0096
+task_0,v01,52,True,True,True,,False,False,False,,,2.5319,2.6092,,0.0086
+task_0,v01,53,True,True,True,,False,False,False,,,2.4837,2.55,,0.0076
+task_0,v01,54,True,True,True,,False,False,False,,,2.3551,2.3647,,0.0143
+task_0,v01,55,True,True,True,,False,False,False,,,2.7274,2.8484,,0.0066
+task_0,v01,56,True,True,True,,False,False,False,,,2.452,2.6609,,0.0053
+task_0,v01,57,True,True,True,,False,False,False,,,2.8264,2.7137,,0.0081
+task_0,v01,58,True,True,True,,False,False,False,,,2.6017,2.329,,0.0073
+task_0,v01,59,True,True,True,,False,False,False,,,2.4325,2.528,,0.006
+task_0,v01,60,True,True,True,,False,False,False,,,2.545,2.4124,,0.0095
+task_0,v01,61,True,True,True,,False,False,False,,,2.7076,2.7978,,0.0055
+task_0,v01,62,True,True,True,,False,False,False,,,2.6486,2.4527,,0.0091
+task_0,v01,63,True,True,True,,False,False,False,,,2.4535,2.4193,,0.0058
+task_0,v01,64,True,True,True,,False,False,False,,,2.6651,2.7561,,0.0085
+task_0,v01,65,True,True,True,,False,False,False,,,2.5354,2.4597,,0.0091
+task_0,holdout,66,True,True,True,,False,False,False,,,2.4879,2.4678,,0.0073
+task_0,holdout,67,True,True,True,,False,False,False,,,2.4298,2.5135,,0.0075
+task_0,holdout,68,True,True,True,,False,False,False,,,2.7884,2.6705,,0.0087
+task_0,holdout,69,True,True,True,,False,False,False,,,2.6726,2.4212,,0.0067
+task_0,holdout,70,True,True,True,,False,False,False,,,2.5426,2.647,,0.0077
+task_0,holdout,71,True,True,True,,False,False,False,,,2.4785,2.4738,,0.0084
+task_0,holdout,72,True,True,True,,False,False,False,,,2.4789,2.6153,,0.0112
+task_0,holdout,73,True,True,True,,False,False,False,,,2.7339,2.4926,,0.0092
+task_0,holdout,74,True,True,True,,False,False,False,,,2.6534,2.5243,,0.0074
+task_0,holdout,75,True,True,True,,False,False,False,,,2.6691,2.7727,,0.0063
+task_0,holdout,76,True,True,True,,False,False,False,,,2.7627,2.5382,,0.0062
+task_0,holdout,77,True,True,True,,False,False,False,,,2.6077,2.5778,,0.0102
+task_0,holdout,78,True,True,True,,False,False,False,,,2.4504,2.5078,,0.0068
+task_0,holdout,79,True,True,True,,False,False,False,,,2.4064,2.6573,,0.0068
+task_0,holdout,80,True,True,True,,False,False,False,,,2.7706,2.8344,,0.0092
+task_0,results,1,True,True,True,,False,False,False,,,2.6175,2.3266,,0.0079
+task_0,results,2,True,True,True,,False,False,False,,,2.7181,2.5789,,0.0052
+task_0,results,3,True,True,True,,False,False,False,,,2.5369,2.7464,,0.0076
+task_0,results,4,True,True,True,,False,False,False,,,2.9344,2.5464,,0.0062
+task_0,results,5,True,True,True,,False,False,False,,,2.5008,2.5331,,0.0059
+task_0,results,6,True,True,True,,False,False,False,,,2.6077,2.434,,0.0107
+task_0,results,7,True,True,True,,False,False,False,,,2.5636,2.7979,,0.0079
+task_0,results,8,True,True,True,,False,False,False,,,2.4713,2.5126,,0.0064
+task_0,results,9,True,True,True,,False,False,False,,,2.8283,2.6414,,0.0078
+task_0,results,10,True,True,True,,False,False,False,,,2.5207,2.8624,,0.0105
+task_0,results,11,True,True,True,,False,False,False,,,2.5322,2.2833,,0.0092
+task_0,results,12,True,True,True,,False,False,False,,,2.8585,2.4716,,0.0065
+task_0,results,13,True,True,True,,False,False,False,,,2.438,2.4367,,0.0076
+task_0,results,14,True,True,True,,False,False,False,,,2.7768,2.4493,,0.0127
+task_0,results,15,True,True,True,,False,False,False,,,2.6762,2.7031,,0.009
+task_0,results,16,True,True,True,,False,False,False,,,2.4374,2.8076,,0.0101
+task_0,results,17,True,True,True,,False,False,False,,,2.415,2.7313,,0.0114
+task_0,results,18,True,True,True,,False,False,False,,,2.5329,2.4782,,0.0094
+task_0,results,19,True,True,True,,False,False,False,,,2.625,2.4712,,0.0066
+task_0,results,20,True,True,True,,False,False,False,,,2.6452,2.6631,,0.0078
+task_0,results,21,True,True,True,,False,False,False,,,2.3374,2.7359,,0.0097
+task_0,results,22,True,True,True,,False,False,False,,,2.4222,2.619,,0.0086
+task_0,results,23,True,True,True,,False,False,False,,,2.6829,2.7824,,0.0094
+task_0,results,24,True,True,True,,False,False,False,,,2.5004,2.781,,0.0095
+task_0,results,25,True,True,True,,False,False,False,,,2.4963,2.6305,,0.0111
+task_0,results,26,True,True,True,,False,False,False,,,2.5037,2.5993,,0.0084
+task_0,results,27,True,True,True,,False,False,False,,,2.6509,2.4211,,0.0096
+task_0,results,28,True,True,True,,False,False,False,,,2.8671,2.3573,,0.0063
+task_0,results,29,True,True,True,,False,False,False,,,2.602,2.3569,,0.0085
+task_0,results,30,True,True,True,,False,False,False,,,2.7727,2.4977,,0.0113
+task_0,results,31,True,True,True,,False,False,False,,,2.5086,2.5296,,0.0088
+task_0,results,32,True,True,True,,False,False,False,,,2.6149,2.4345,,0.006
+task_0,results,33,True,True,True,,False,False,False,,,2.5889,2.6416,,0.0066
+task_0,results,34,True,True,True,,False,False,False,,,2.634,2.5149,,0.0089
+task_0,results,35,True,True,True,,False,False,False,,,2.4362,2.7331,,0.0077
+task_0,results,36,True,True,True,,False,False,False,,,2.5056,2.5276,,0.0058
+task_0,results,37,True,True,True,,False,False,False,,,2.533,2.8394,,0.0077
+task_0,results,38,True,True,True,,False,False,False,,,2.5758,2.7365,,0.0076
+task_0,results,39,True,True,True,,False,False,False,,,2.4008,2.4945,,0.007
+task_0,results,40,True,True,True,,False,False,False,,,2.5271,2.5405,,0.0072
+task_0,results,41,True,True,True,,False,False,False,,,2.4913,2.6405,,0.0062
+task_0,results,42,True,True,True,,False,False,False,,,2.8756,2.7864,,0.0107
+task_0,results,43,True,True,True,,False,False,False,,,2.7255,2.5805,,0.0083
+task_0,results,44,True,True,True,,False,False,False,,,2.6283,2.5554,,0.0087
+task_0,results,45,True,True,True,,False,False,False,,,2.8041,2.7269,,0.009
+task_0,results,46,True,True,True,,False,False,False,,,2.6141,2.5224,,0.0093
+task_0,results,47,True,True,True,,False,False,False,,,2.8506,2.9141,,0.0106
+task_0,results,48,True,True,True,,False,False,False,,,2.667,2.4299,,0.0066
+task_0,results,49,True,True,True,,False,False,False,,,2.7758,2.5001,,0.01
+task_0,results,50,True,True,True,,False,False,False,,,2.7955,2.5131,,0.0109
+task_1,initial,51,False,False,False,unsupported syntax FunctionDef,False,False,False,True,True,0.0482,0.0484,0.0,0.0096
+task_1,initial,52,False,False,False,unsupported syntax FunctionDef,False,False,False,True,True,0.0484,0.0493,0.0,0.0086
+task_1,initial,53,False,False,False,unsupported syntax FunctionDef,False,False,False,True,True,0.0479,0.0474,0.0,0.0076
+task_1,initial,54,False,False,False,unsupported syntax FunctionDef,False,False,False,True,True,0.0473,0.0482,0.0,0.0143
+task_1,initial,55,False,False,False,unsupported syntax FunctionDef,False,False,False,True,True,0.0493,0.048,0.0,0.0066
+task_1,initial,56,False,False,False,unsupported syntax FunctionDef,False,False,False,True,True,0.0478,0.0472,0.0,0.0053
+task_1,initial,57,False,False,False,unsupported syntax FunctionDef,False,False,False,True,True,0.0472,0.0487,0.0,0.0081
+task_1,initial,58,False,False,False,unsupported syntax FunctionDef,False,False,False,True,True,0.0481,0.0475,0.0,0.0073
+task_1,initial,59,False,False,False,unsupported syntax FunctionDef,False,False,False,True,True,0.0488,0.0471,0.0,0.006
+task_1,initial,60,False,False,False,unsupported syntax FunctionDef,False,False,False,True,True,0.0487,0.0481,0.0,0.0095
+task_1,initial,61,False,False,False,unsupported syntax FunctionDef,False,False,False,True,True,0.0483,0.0469,0.0,0.0055
+task_1,initial,62,False,False,False,unsupported syntax FunctionDef,False,False,False,True,True,0.0491,0.0495,0.0,0.0091
+task_1,initial,63,False,False,False,unsupported syntax FunctionDef,False,False,False,True,True,0.0477,0.0483,0.0,0.0058
+task_1,initial,64,False,False,False,unsupported syntax FunctionDef,False,False,False,True,True,0.0492,0.0486,0.0,0.0085
+task_1,initial,65,False,False,False,unsupported syntax FunctionDef,False,False,False,True,True,0.048,0.0481,0.0,0.0091
+task_1,v01,51,False,False,False,iterate using range only,False,False,False,True,True,0.0482,0.0484,0.0,0.0096
+task_1,v01,52,False,False,False,iterate using range only,False,False,False,True,True,0.0484,0.0493,0.0,0.0086
+task_1,v01,53,False,False,False,iterate using range only,False,False,False,True,True,0.0479,0.0474,0.0,0.0076
+task_1,v01,54,False,False,False,iterate using range only,False,False,False,True,True,0.0473,0.0482,0.0,0.0143
+task_1,v01,55,False,False,False,iterate using range only,False,False,False,True,True,0.0493,0.048,0.0,0.0066
+task_1,v01,56,False,False,False,iterate using range only,False,False,False,True,True,0.0478,0.0472,0.0,0.0053
+task_1,v01,57,False,False,False,iterate using range only,False,False,False,True,True,0.0472,0.0487,0.0,0.0081
+task_1,v01,58,False,False,False,iterate using range only,False,False,False,True,True,0.0481,0.0475,0.0,0.0073
+task_1,v01,59,False,False,False,iterate using range only,False,False,False,True,True,0.0488,0.0471,0.0,0.006
+task_1,v01,60,False,False,False,iterate using range only,False,False,False,True,True,0.0487,0.0481,0.0,0.0095
+task_1,v01,61,False,False,False,iterate using range only,False,False,False,True,True,0.0483,0.0469,0.0,0.0055
+task_1,v01,62,False,False,False,iterate using range only,False,False,False,True,True,0.0491,0.0495,0.0,0.0091
+task_1,v01,63,False,False,False,iterate using range only,False,False,False,True,True,0.0477,0.0483,0.0,0.0058
+task_1,v01,64,False,False,False,iterate using range only,False,False,False,True,True,0.0492,0.0486,0.0,0.0085
+task_1,v01,65,False,False,False,iterate using range only,False,False,False,True,True,0.048,0.0481,0.0,0.0091
+task_1,v02,51,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0482,0.0484,0.0,0.0096
+task_1,v02,52,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0484,0.0493,0.0,0.0086
+task_1,v02,53,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0479,0.0474,0.0,0.0076
+task_1,v02,54,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0473,0.0482,0.0,0.0143
+task_1,v02,55,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0493,0.048,0.0,0.0066
+task_1,v02,56,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0478,0.0472,0.0,0.0053
+task_1,v02,57,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0472,0.0487,0.0,0.0081
+task_1,v02,58,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0481,0.0475,0.0,0.0073
+task_1,v02,59,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0488,0.0471,0.0,0.006
+task_1,v02,60,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0487,0.0481,0.0,0.0095
+task_1,v02,61,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0483,0.0469,0.0,0.0055
+task_1,v02,62,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0491,0.0495,0.0,0.0091
+task_1,v02,63,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0477,0.0483,0.0,0.0058
+task_1,v02,64,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0492,0.0486,0.0,0.0085
+task_1,v02,65,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.048,0.0481,0.0,0.0091
+task_1,v03,51,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0482,0.0484,0.0,0.0096
+task_1,v03,52,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0484,0.0493,0.0,0.0086
+task_1,v03,53,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0479,0.0474,0.0,0.0076
+task_1,v03,54,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0473,0.0482,0.0,0.0143
+task_1,v03,55,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0493,0.048,0.0,0.0066
+task_1,v03,56,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0478,0.0472,0.0,0.0053
+task_1,v03,57,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0472,0.0487,0.0,0.0081
+task_1,v03,58,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0481,0.0475,0.0,0.0073
+task_1,v03,59,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0488,0.0471,0.0,0.006
+task_1,v03,60,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0487,0.0481,0.0,0.0095
+task_1,v03,61,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0483,0.0469,0.0,0.0055
+task_1,v03,62,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0491,0.0495,0.0,0.0091
+task_1,v03,63,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0477,0.0483,0.0,0.0058
+task_1,v03,64,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0492,0.0486,0.0,0.0085
+task_1,v03,65,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.048,0.0481,0.0,0.0091
+task_1,v04,51,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0467,0.0488,0.0,0.0096
+task_1,v04,52,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0478,0.0486,0.0,0.0089
+task_1,v04,53,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0476,0.0494,0.0,0.0103
+task_1,v04,54,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0469,0.0484,0.0,0.0143
+task_1,v04,55,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0488,0.0481,0.0,0.0066
+task_1,v04,56,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0488,0.0478,0.0,0.0068
+task_1,v04,57,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0482,0.0468,0.0,0.0081
+task_1,v04,58,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0476,0.0482,0.0,0.0073
+task_1,v04,59,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0493,0.0478,0.0,0.007
+task_1,v04,60,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0479,0.0482,0.0,0.0095
+task_1,v04,61,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0471,0.0476,0.0,0.0059
+task_1,v04,62,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0503,0.0479,0.0,0.0091
+task_1,v04,63,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0473,0.0497,0.0,0.0082
+task_1,v04,64,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0478,0.0472,0.0,0.0085
+task_1,v04,65,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.049,0.048,0.0,0.0096
+task_1,v05,51,False,False,False,IK_UNREACHABLE,True,False,False,False,False,1.8215,0.0485,0.0,0.0096
+task_1,v05,52,False,False,False,IK_UNREACHABLE,True,False,False,False,False,1.9596,0.0486,0.0,0.0111
+task_1,v05,53,False,False,False,IK_UNREACHABLE,True,False,False,False,False,1.8617,0.0494,0.0,0.0103
+task_1,v05,54,False,False,False,IK_UNREACHABLE,True,False,False,False,False,1.7059,0.0476,0.0,0.0143
+task_1,v05,55,False,False,False,IK_UNREACHABLE,True,False,False,False,False,1.9076,0.0491,0.0,0.0088
+task_1,v05,56,False,False,False,IK_UNREACHABLE,True,False,False,False,False,2.0082,0.0482,0.0,0.0069
+task_1,v05,57,False,False,False,IK_UNREACHABLE,True,False,False,False,False,1.9697,0.0488,0.0,0.0081
+task_1,v05,58,False,False,False,IK_UNREACHABLE,True,False,False,False,False,1.7322,0.0485,0.0,0.0088
+task_1,v05,59,False,False,False,IK_UNREACHABLE,True,False,False,False,False,2.008,0.0479,0.0,0.0106
+task_1,v05,60,False,False,False,IK_UNREACHABLE,True,False,False,False,False,1.8569,0.0473,0.0,0.0095
+task_1,v05,61,False,False,False,IK_UNREACHABLE,True,False,False,False,False,1.7164,0.0481,0.0,0.008
+task_1,v05,62,False,False,False,IK_UNREACHABLE,True,False,False,False,False,2.1665,0.0473,0.0,0.0101
+task_1,v05,63,False,False,False,IK_UNREACHABLE,True,False,False,False,False,1.7243,0.0493,0.0,0.0082
+task_1,v05,64,False,False,False,IK_UNREACHABLE,True,False,False,False,False,1.9582,0.0469,0.0,0.0129
+task_1,v05,65,False,False,False,IK_UNREACHABLE,True,False,False,False,False,2.2016,0.0484,0.0,0.0117
+task_1,v06,51,True,True,True,,False,True,False,True,True,1.0535,0.048,133.692,0.0115
+task_1,v06,52,True,True,True,,False,True,False,True,True,1.1795,0.0473,133.756,0.0099
+task_1,v06,53,False,False,False,IK_UNREACHABLE,False,False,False,True,True,0.0505,0.0483,0.0,0.0103
+task_1,v06,54,False,False,False,IK_UNREACHABLE,False,False,False,False,False,1.6955,0.0474,0.0,0.0143
+task_1,v06,55,False,False,False,IK_UNREACHABLE,False,False,False,False,False,1.9165,0.0481,0.0,0.0078
+task_1,v06,56,True,True,True,,False,True,False,True,True,1.2099,0.0487,133.7367,0.0072
+task_1,v06,57,True,True,True,,False,True,False,True,True,1.195,0.0492,133.7339,0.01
+task_1,v06,58,False,False,False,IK_UNREACHABLE,False,False,False,False,False,1.7372,0.0473,0.0,0.0088
+task_1,v06,59,False,False,False,IK_UNREACHABLE,False,False,False,False,False,2.0046,0.0482,0.0,0.0071
+task_1,v06,60,False,False,False,IK_UNREACHABLE,False,False,False,False,False,1.8443,0.0473,0.0,0.0095
+task_1,v06,61,False,False,False,IK_UNREACHABLE,False,False,False,False,False,1.7124,0.0491,0.0,0.0089
+task_1,v06,62,True,True,True,,False,True,False,True,True,1.3179,0.0497,133.8123,0.0111
+task_1,v06,63,False,False,False,IK_UNREACHABLE,False,False,False,False,False,1.7224,0.0478,0.0,0.0082
+task_1,v06,64,False,False,False,IK_UNREACHABLE,False,False,False,False,False,1.9579,0.048,0.0,0.0111
+task_1,v06,65,False,False,False,IK_UNREACHABLE,False,False,False,False,False,2.2084,0.0472,0.0,0.0108
+task_1,v07,51,True,True,True,,False,True,False,True,True,0.927,0.048,133.7104,0.0115
+task_1,v07,52,True,True,True,,False,True,False,True,True,1.1395,0.0473,133.7664,0.0099
+task_1,v07,53,True,True,True,,False,True,False,True,True,0.8972,0.0482,133.7381,0.0103
+task_1,v07,54,True,True,True,,False,True,False,True,True,0.7983,0.0476,133.7269,0.0143
+task_1,v07,55,True,True,True,,False,True,False,True,True,0.9589,0.0481,133.7333,0.0082
+task_1,v07,56,True,True,True,,False,True,False,True,True,1.1723,0.0487,133.7628,0.0072
+task_1,v07,57,True,True,True,,False,True,False,True,True,1.1079,0.0492,133.7395,0.01
+task_1,v07,58,True,True,True,,False,True,False,True,True,0.8124,0.0487,133.7059,0.0088
+task_1,v07,59,True,True,True,,False,True,False,True,True,0.9972,0.0482,133.7625,0.0089
+task_1,v07,60,True,True,True,,False,True,False,True,True,0.8415,0.0482,133.7189,0.0104
+task_1,v07,61,True,True,True,,False,True,False,True,True,0.7884,0.0477,133.6817,0.0092
+task_1,v07,62,True,True,True,,False,True,False,True,True,1.2364,0.0497,133.805,0.0111
+task_1,v07,63,True,True,True,,False,True,False,True,True,0.7891,0.0478,133.7221,0.0109
+task_1,v07,64,True,True,True,,False,True,False,True,True,1.04,0.0469,133.7419,0.0124
+task_1,v07,65,True,True,True,,False,True,False,True,True,1.228,0.0483,133.8283,0.0111
+task_1,holdout,66,True,True,True,,False,True,False,True,True,0.8732,0.0481,133.7189,0.0103
+task_1,holdout,67,True,True,True,,False,True,False,True,True,1.308,0.0475,133.8422,0.0113
+task_1,holdout,68,True,True,True,,False,True,False,True,True,1.3428,0.0478,133.8679,0.0119
+task_1,holdout,69,True,True,True,,False,True,False,True,True,1.0353,0.0476,133.7095,0.011
+task_1,holdout,70,True,True,True,,False,True,False,True,True,0.9266,0.0495,133.7367,0.0095
+task_1,holdout,71,True,True,True,,False,True,False,True,True,1.0198,0.0485,133.7583,0.0092
+task_1,holdout,72,True,True,True,,False,True,False,True,True,1.3078,0.048,133.8643,0.012
+task_1,holdout,73,True,True,True,,False,True,False,True,True,1.2546,0.0487,133.8334,0.0099
+task_1,holdout,74,True,True,True,,False,True,False,True,True,1.3824,0.048,133.8314,0.0128
+task_1,holdout,75,True,True,True,,False,True,False,True,True,0.8611,0.0491,133.7048,0.0078
+task_1,holdout,76,True,True,True,,False,True,False,True,True,1.0823,0.0476,133.7218,0.01
+task_1,holdout,77,True,True,True,,False,True,False,True,True,0.9262,0.0481,133.7237,0.012
+task_1,holdout,78,True,True,True,,False,True,False,True,True,1.321,0.0478,133.8596,0.0122
+task_1,holdout,79,True,True,True,,False,True,False,True,True,0.9862,0.0486,133.7183,0.0092
+task_1,holdout,80,True,True,True,,False,True,False,True,True,0.8128,0.0477,133.7078,0.0122
+task_1,results,1,True,True,True,,False,True,False,True,True,1.1323,0.0494,133.8171,0.0084
+task_1,results,2,True,True,True,,False,True,False,True,True,1.3098,0.0485,133.8622,0.0079
+task_1,results,3,True,True,True,,False,True,False,True,True,1.2231,0.0481,133.8004,0.0098
+task_1,results,4,True,True,True,,False,True,False,True,True,1.4005,0.0473,133.8222,0.0069
+task_1,results,5,True,True,True,,False,True,False,True,True,1.0684,0.0478,133.7359,0.0084
+task_1,results,6,True,True,True,,False,True,False,True,True,0.9734,0.0474,133.7195,0.0116
+task_1,results,7,True,True,True,,False,True,False,True,True,1.3134,0.0481,133.8166,0.0109
+task_1,results,8,True,True,True,,False,True,False,True,True,0.8422,0.0486,133.7223,0.0088
+task_1,results,9,True,True,True,,False,True,False,True,True,1.2179,0.0468,133.7849,0.0092
+task_1,results,10,True,True,True,,False,True,False,True,True,1.1255,0.0477,133.763,0.0118
+task_1,results,11,True,True,True,,False,True,False,True,True,0.9912,0.0473,133.7394,0.0092
+task_1,results,12,True,True,True,,False,True,False,True,True,1.0762,0.0484,133.7671,0.0095
+task_1,results,13,True,True,True,,False,True,False,True,True,1.2343,0.0473,133.7899,0.0114
+task_1,results,14,True,True,True,,False,True,False,True,True,1.0799,0.0489,133.7299,0.0127
+task_1,results,15,True,True,True,,False,True,False,True,True,0.9139,0.0488,133.717,0.01
+task_1,results,16,True,True,True,,False,True,False,True,True,1.0314,0.0493,133.7721,0.0124
+task_1,results,17,True,True,True,,False,True,False,True,True,0.9576,0.049,133.703,0.0117
+task_1,results,18,True,True,True,,False,True,False,True,True,1.0493,0.0474,133.7718,0.0111
+task_1,results,19,True,True,True,,False,True,False,True,True,1.1594,0.049,133.7995,0.0111
+task_1,results,20,True,True,True,,False,True,False,True,True,0.8328,0.0473,133.7082,0.0079
+task_1,results,21,True,True,True,,False,True,False,True,True,1.4295,0.0493,133.8564,0.0127
+task_1,results,22,True,True,True,,False,True,False,True,True,1.2328,0.0476,133.8236,0.0086
+task_1,results,23,True,True,True,,False,True,False,True,True,1.2703,0.0482,133.8339,0.0108
+task_1,results,24,True,True,True,,False,True,False,True,True,1.379,0.0493,133.8527,0.0107
+task_1,results,25,True,True,True,,False,True,False,True,True,1.0572,0.0484,133.8056,0.0112
+task_1,results,26,True,True,True,,False,True,False,True,True,1.1043,0.0484,133.784,0.0111
+task_1,results,27,True,True,True,,False,True,False,True,True,1.1717,0.0479,133.7901,0.0096
+task_1,results,28,True,True,True,,False,True,False,True,True,1.0575,0.0517,133.7196,0.0109
+task_1,results,29,True,True,True,,False,True,False,True,True,1.1686,0.0477,133.8058,0.0088
+task_1,results,30,True,True,True,,False,True,False,True,True,1.0835,0.0486,133.8069,0.0129
+task_1,results,31,True,True,True,,False,True,False,True,True,1.4335,0.0479,133.8555,0.011
+task_1,results,32,True,True,True,,False,True,False,True,True,1.2288,0.0486,133.8162,0.0112
+task_1,results,33,True,True,True,,False,True,False,True,True,1.0036,0.0479,133.7065,0.0082
+task_1,results,34,True,True,True,,False,True,False,True,True,0.9783,0.0477,133.7661,0.0119
+task_1,results,35,True,True,True,,False,True,False,True,True,0.9263,0.0467,133.7006,0.0097
+task_1,results,36,True,True,True,,False,True,False,True,True,1.0672,0.0481,133.752,0.008
+task_1,results,37,True,True,True,,False,True,False,True,True,0.9188,0.0487,133.7451,0.0083
+task_1,results,38,True,True,True,,False,True,False,True,True,0.9674,0.0476,133.7141,0.011
+task_1,results,39,True,True,True,,False,True,False,True,True,1.124,0.0479,133.7882,0.0084
+task_1,results,40,True,True,True,,False,True,False,True,True,1.2629,0.0487,133.8039,0.0088
+task_1,results,41,True,True,True,,False,True,False,True,True,0.8703,0.0479,133.7051,0.0088
+task_1,results,42,True,True,True,,False,True,False,True,True,1.0865,0.0486,133.716,0.0121
+task_1,results,43,True,True,True,,False,True,False,True,True,0.7847,0.0479,133.7243,0.0092
+task_1,results,44,True,True,True,,False,True,False,True,True,1.2802,0.048,133.8432,0.0115
+task_1,results,45,True,True,True,,False,True,False,True,True,1.1791,0.0477,133.776,0.0115
+task_1,results,46,True,True,True,,False,True,False,True,True,0.9212,0.0482,133.722,0.0122
+task_1,results,47,True,True,True,,False,True,False,True,True,0.9547,0.0484,133.7149,0.0132
+task_1,results,48,True,True,True,,False,True,False,True,True,0.9257,0.0487,133.7278,0.0099
+task_1,results,49,True,True,True,,False,True,False,True,True,1.1927,0.0475,133.8045,0.012
+task_1,results,50,True,True,True,,False,True,False,True,True,1.2124,0.0493,133.8107,0.0109
+task_2,initial,51,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,198.9072,0.0476,0.0,0.0096
+task_2,initial,52,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,201.7565,12.5184,0.0,17.8575
+task_2,initial,53,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,176.0741,0.0476,0.0,0.0103
+task_2,initial,54,False,False,False,zero-size array to reduction operation maximum which has no identity,False,False,False,False,True,118.3596,0.0482,0.0,0.0143
+task_2,initial,55,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,198.4571,1.0079,0.0,2.6335
+task_2,initial,56,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,185.3043,0.0477,0.0,0.0088
+task_2,initial,57,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,194.7659,0.0471,0.0,0.0081
+task_2,initial,58,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,197.0747,0.0483,0.0,0.0088
+task_2,initial,59,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,196.7664,0.0485,0.0,0.0101
+task_2,initial,60,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,215.9546,1038.8622,0.0,1038.8373
+task_2,initial,61,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,184.2357,0.0479,0.0,0.0089
+task_2,initial,62,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,194.4214,3.0422,0.0,7.1143
+task_2,initial,63,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,191.3517,0.0477,0.0,0.0084
+task_2,initial,64,False,False,False,zero-size array to reduction operation maximum which has no identity,False,False,False,False,True,126.133,0.0486,0.0,0.0085
+task_2,initial,65,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,200.3911,0.0481,0.0,0.125
+task_2,v01,51,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,195.5443,0.0479,0.0,0.0097
+task_2,v01,52,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,203.4195,13.4491,0.0,19.5561
+task_2,v01,53,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,178.3878,0.0476,0.0,0.0103
+task_2,v01,54,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,190.6786,0.0476,0.0,0.0143
+task_2,v01,55,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,197.5805,1.9258,0.0,4.9264
+task_2,v01,56,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,183.6426,0.0479,0.0,0.0087
+task_2,v01,57,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,193.2,0.047,0.0,0.0081
+task_2,v01,58,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,202.9142,0.0486,0.0,0.0089
+task_2,v01,59,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,195.0778,0.0476,0.0,0.0071
+task_2,v01,60,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,179.03,0.0478,0.0,0.0114
+task_2,v01,61,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,184.5114,0.0751,0.0,0.4524
+task_2,v01,62,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,196.2282,4.4359,0.0,8.2082
+task_2,v01,63,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,192.697,0.0482,0.0,0.0082
+task_2,v01,64,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,199.6988,0.0489,0.0,0.0106
+task_2,v01,65,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,202.7781,0.0716,0.0,1.886
+task_2,v02,51,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,128.0064,0.048,0.0,0.0096
+task_2,v02,52,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,134.1389,0.0485,0.0,0.0098
+task_2,v02,53,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,112.8239,0.0481,0.0,0.0103
+task_2,v02,54,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,124.089,0.0476,0.0,0.0143
+task_2,v02,55,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,127.7891,0.0482,0.0,0.0075
+task_2,v02,56,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,113.3713,0.0467,0.0,0.0068
+task_2,v02,57,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,124.2175,0.049,0.0,0.0081
+task_2,v02,58,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,134.1509,0.0467,0.0,0.0088
+task_2,v02,59,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,129.2723,0.0476,0.0,0.0071
+task_2,v02,60,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,112.3981,0.0475,0.0,0.0095
+task_2,v02,61,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,118.6918,0.0483,0.0,0.0089
+task_2,v02,62,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,130.0415,0.0494,0.0,0.0096
+task_2,v02,63,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,121.4241,0.0482,0.0,0.0082
+task_2,v02,64,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,131.6924,0.0473,0.0,0.0085
+task_2,v02,65,False,False,False,Policy interrupted before move_to_pose after an SDK failure. Check calls and feedback before planning recovery in a new policy.,False,False,False,False,False,127.6775,0.0471,0.0,0.0108
+task_2,v03,51,True,True,True,,False,True,False,True,True,9.3377,0.0483,129.946,0.0115
+task_2,v03,52,True,True,True,,False,True,False,True,True,4.4656,0.0475,129.9614,0.0098
+task_2,v03,53,True,False,False,,False,True,False,False,True,11.3076,0.0477,129.9542,0.0103
+task_2,v03,54,True,False,False,,False,True,False,False,True,14.9296,0.0488,129.9679,0.0143
+task_2,v03,55,True,True,True,,False,True,False,True,True,8.8221,0.0477,129.9209,0.0082
+task_2,v03,56,True,True,True,,False,True,False,True,True,9.6457,0.0476,129.9874,0.0072
+task_2,v03,57,True,True,True,,False,True,False,True,True,5.513,0.0473,130.0047,0.01
+task_2,v03,58,True,True,True,,False,True,False,True,True,4.9547,0.0479,129.9902,0.0088
+task_2,v03,59,True,False,False,,False,True,False,False,True,13.0664,0.0481,130.0751,0.0089
+task_2,v03,60,True,True,True,,False,True,False,True,True,6.5158,0.0489,130.0763,0.0104
+task_2,v03,61,True,True,True,,False,True,False,True,True,4.966,0.0477,130.1105,0.0089
+task_2,v03,62,True,True,True,,False,True,False,True,True,6.3671,0.0478,130.1324,0.0114
+task_2,v03,63,True,False,False,,False,True,False,False,True,11.2941,0.048,129.9321,0.0109
+task_2,v03,64,True,True,True,,False,True,False,True,True,5.9301,0.047,130.1481,0.009
+task_2,v03,65,True,True,True,,False,True,False,True,True,5.2927,0.0481,129.9571,0.0111
+task_2,v04,51,True,False,False,,False,True,False,False,True,11.6182,0.0483,129.946,0.0115
+task_2,v04,52,True,True,True,,False,True,False,True,True,6.9173,0.0478,129.9614,0.0103
+task_2,v04,53,True,True,True,,False,True,False,True,True,7.2079,0.0477,129.9542,0.0103
+task_2,v04,54,True,True,True,,False,True,False,True,True,6.9211,0.0488,129.9678,0.0143
+task_2,v04,55,True,True,True,,False,True,False,True,True,7.836,0.0477,129.9209,0.0082
+task_2,v04,56,True,False,False,,False,True,False,False,True,12.8635,0.0476,129.9874,0.0072
+task_2,v04,57,True,True,True,,False,True,False,True,True,8.0001,0.0473,130.0046,0.01
+task_2,v04,58,True,True,True,,False,True,False,True,True,6.4573,0.0479,129.9902,0.0088
+task_2,v04,59,True,True,True,,False,True,False,True,True,6.2264,0.0481,130.0751,0.0089
+task_2,v04,60,True,True,True,,False,True,False,True,True,7.2742,0.0489,130.0763,0.0104
+task_2,v04,61,True,True,True,,False,True,False,True,True,6.4736,0.0477,130.1105,0.0089
+task_2,v04,62,True,True,True,,False,True,False,True,True,5.0038,0.0478,130.1323,0.0114
+task_2,v04,63,True,True,True,,False,True,False,True,True,5.4013,0.048,129.9321,0.0109
+task_2,v04,64,True,True,True,,False,True,False,True,True,6.793,0.047,130.1481,0.009
+task_2,v04,65,True,True,True,,False,True,False,True,True,7.5199,0.0481,129.9571,0.0111
+task_2,v05,51,True,True,True,,False,True,False,True,True,9.5043,0.0483,129.946,0.0115
+task_2,v05,52,True,True,True,,False,True,False,True,True,5.7996,0.0475,129.9614,0.0098
+task_2,v05,53,True,True,True,,False,True,False,True,True,6.5182,0.0477,129.9542,0.0103
+task_2,v05,54,True,True,True,,False,True,False,True,True,6.1994,0.0488,129.9678,0.0143
+task_2,v05,55,True,True,True,,False,True,False,True,True,5.8404,0.0477,129.9209,0.0082
+task_2,v05,56,True,True,True,,False,True,False,True,True,9.2088,0.0476,129.9874,0.0072
+task_2,v05,57,True,False,False,,False,True,False,False,True,11.0124,0.0473,130.0047,0.01
+task_2,v05,58,True,True,True,,False,True,False,True,True,5.858,0.0479,129.9902,0.0088
+task_2,v05,59,True,True,True,,False,True,False,True,True,5.716,0.0481,130.0751,0.0089
+task_2,v05,60,True,True,True,,False,True,False,True,True,6.6196,0.0489,130.0763,0.0104
+task_2,v05,61,True,True,True,,False,True,False,True,True,5.8986,0.0477,130.1105,0.0089
+task_2,v05,62,True,True,True,,False,True,False,True,True,4.7384,0.0478,130.1323,0.0114
+task_2,v05,63,True,True,True,,False,True,False,True,True,2.8463,0.048,129.9321,0.0109
+task_2,v05,64,True,True,True,,False,True,False,True,True,6.0961,0.047,130.1481,0.009
+task_2,v05,65,True,True,True,,False,True,False,True,True,5.0977,0.0476,129.9571,0.0111
+task_2,v06,51,True,False,False,,False,True,False,False,True,14.0908,0.0483,129.946,0.0115
+task_2,v06,52,True,False,False,,False,True,False,False,True,12.3793,0.0475,129.9615,0.0098
+task_2,v06,53,True,True,True,,False,True,False,True,True,7.4706,0.0477,129.9542,0.0103
+task_2,v06,54,True,True,True,,False,True,False,True,True,7.8583,0.0488,129.9679,0.0143
+task_2,v06,55,True,False,False,,False,True,False,False,True,13.2062,0.0477,129.9209,0.0082
+task_2,v06,56,True,False,False,,False,True,False,False,True,10.6297,0.0476,129.9874,0.0072
+task_2,v06,57,True,False,False,,False,True,False,False,True,10.5604,0.0473,130.0048,0.01
+task_2,v06,58,True,True,True,,False,True,False,True,True,9.4866,0.0479,129.9902,0.0088
+task_2,v06,59,True,True,True,,False,True,False,True,True,8.7038,0.0481,130.0751,0.0089
+task_2,v06,60,True,True,True,,False,True,False,True,True,2.0055,0.0489,130.0764,0.0104
+task_2,v06,61,True,True,True,,False,True,False,True,True,7.7991,0.0477,130.1105,0.0089
+task_2,v06,62,True,False,False,,False,True,False,False,True,19.0764,0.0478,130.1325,0.0114
+task_2,v06,63,True,True,True,,False,True,False,True,True,6.1625,0.048,129.9321,0.0109
+task_2,v06,64,True,True,True,,False,True,False,True,True,5.4427,0.047,130.1481,0.009
+task_2,v06,65,True,False,False,,False,True,False,False,True,11.2711,0.0481,129.9571,0.0111
+task_2,holdout,66,True,True,True,,False,True,False,True,True,2.9719,0.047,129.9335,0.0103
+task_2,holdout,67,True,True,True,,False,True,False,True,True,4.8819,0.0475,129.9702,0.0113
+task_2,holdout,68,True,True,True,,False,True,False,True,True,5.4782,0.047,130.203,0.0105
+task_2,holdout,69,True,True,True,,False,True,False,True,True,2.8783,0.0468,129.9146,0.011
+task_2,holdout,70,True,True,True,,False,True,False,True,True,7.4529,0.0488,129.941,0.0095
+task_2,holdout,71,True,True,True,,False,True,False,True,True,8.6128,0.0467,129.9108,0.0092
+task_2,holdout,72,True,True,True,,False,True,False,True,True,5.5239,0.0475,129.9453,0.012
+task_2,holdout,73,True,True,True,,False,True,False,True,True,5.4745,0.0486,129.9238,0.0099
+task_2,holdout,74,True,True,True,,False,True,False,True,True,9.3712,0.0487,129.9606,0.0128
+task_2,holdout,75,True,True,True,,False,True,False,True,True,5.608,0.0479,130.1141,0.0078
+task_2,holdout,76,True,True,True,,False,True,False,True,True,5.99,0.0475,129.8956,0.01
+task_2,holdout,77,True,True,True,,False,True,False,True,True,5.925,0.0484,130.0571,0.0105
+task_2,holdout,78,True,True,True,,False,True,False,True,True,5.4635,0.0476,129.9925,0.0108
+task_2,holdout,79,True,True,True,,False,True,False,True,True,5.6028,0.0472,129.9891,0.0092
+task_2,holdout,80,True,True,True,,False,True,False,True,True,5.928,0.0478,130.018,0.0134
+task_2,results,1,True,True,True,,False,True,False,True,True,6.7574,0.0489,129.9305,0.0084
+task_2,results,2,True,False,False,,False,True,False,False,True,10.5086,0.0474,129.9567,0.0081
+task_2,results,3,True,True,True,,False,True,False,True,True,6.5345,0.0473,130.1087,0.0098
+task_2,results,4,True,True,True,,False,True,False,True,True,8.054,0.0489,130.0314,0.0069
+task_2,results,5,True,True,True,,False,True,False,True,True,2.8892,0.0476,129.9201,0.0084
+task_2,results,6,True,True,True,,False,True,False,True,True,5.2635,0.0477,130.0349,0.0116
+task_2,results,7,True,False,False,,False,True,False,False,True,12.8041,0.0475,129.9379,0.0109
+task_2,results,8,True,True,True,,False,True,False,True,True,3.3248,0.0497,129.8597,0.0088
+task_2,results,9,True,True,True,,False,True,False,True,True,3.2036,0.048,130.1216,0.0092
+task_2,results,10,True,True,True,,False,True,False,True,True,8.8863,0.0493,130.0153,0.0105
+task_2,results,11,True,True,True,,False,True,False,True,True,7.2756,0.0469,130.0763,0.0092
+task_2,results,12,True,True,True,,False,True,False,True,True,6.2074,0.0485,129.9847,0.0106
+task_2,results,13,True,True,True,,False,True,False,True,True,9.3243,0.0489,129.9534,0.0114
+task_2,results,14,True,True,True,,False,True,False,True,True,6.1986,0.0473,130.0062,0.0127
+task_2,results,15,True,True,True,,False,True,False,True,True,5.5628,0.0495,130.0459,0.01
+task_2,results,16,True,False,False,,False,True,False,False,True,10.1765,0.0484,129.8995,0.0124
+task_2,results,17,True,False,False,,False,True,False,False,True,10.1075,0.0474,129.9572,0.0117
+task_2,results,18,True,True,True,,False,True,False,True,True,6.8141,0.0474,130.1836,0.0094
+task_2,results,19,True,False,False,,False,True,False,False,True,11.2528,0.0469,129.9403,0.0111
+task_2,results,20,True,True,True,,False,True,False,True,True,6.5053,0.0474,130.1278,0.0079
+task_2,results,21,True,True,True,,False,True,False,True,True,8.1137,0.0482,129.986,0.0127
+task_2,results,22,True,True,True,,False,True,False,True,True,6.2146,0.0475,130.0667,0.0086
+task_2,results,23,True,True,True,,False,True,False,True,True,5.5295,0.0473,129.8468,0.0113
+task_2,results,24,True,False,False,,False,True,False,False,True,10.9926,0.0474,129.9655,0.0107
+task_2,results,25,True,True,True,,False,True,False,True,True,4.8539,0.0492,129.9348,0.0112
+task_2,results,26,True,True,True,,False,True,False,True,True,6.7325,0.0475,130.1822,0.0111
+task_2,results,27,True,True,True,,False,True,False,True,True,4.2781,0.0479,129.9384,0.0096
+task_2,results,28,True,True,True,,False,True,False,True,True,5.6754,0.0486,130.0088,0.0085
+task_2,results,29,True,True,True,,False,True,False,True,True,5.483,0.0486,129.9425,0.0088
+task_2,results,30,True,True,True,,False,True,False,True,True,3.0752,0.0487,129.9319,0.0132
+task_2,results,31,True,False,False,,False,True,False,False,True,11.1515,0.0477,129.961,0.011
+task_2,results,32,True,True,True,,False,True,False,True,True,9.1167,0.0488,129.9342,0.0112
+task_2,results,33,True,True,True,,False,True,False,True,True,5.8445,0.0483,129.9603,0.0082
+task_2,results,34,True,True,True,,False,True,False,True,True,6.4727,0.0485,129.9299,0.011
+task_2,results,35,True,True,True,,False,True,False,True,True,5.3883,0.0477,130.0978,0.0097
+task_2,results,36,True,True,True,,False,True,False,True,True,5.5354,0.0473,129.9354,0.0076
+task_2,results,37,True,True,True,,False,True,False,True,True,6.0764,0.0478,129.9401,0.0083
+task_2,results,38,True,True,True,,False,True,False,True,True,4.0435,0.0471,129.9482,0.011
+task_2,results,39,True,True,True,,False,True,False,True,True,6.2036,0.0481,130.172,0.0084
+task_2,results,40,True,False,False,,False,True,False,False,True,12.9415,0.0491,130.0139,0.0088
+task_2,results,41,True,True,True,,False,True,False,True,True,5.5267,0.0494,130.1708,0.0092
+task_2,results,42,True,True,True,,False,True,False,True,True,6.7124,0.0475,129.9942,0.0121
+task_2,results,43,True,True,True,,False,True,False,True,True,6.8467,0.0485,130.0213,0.0104
+task_2,results,44,True,True,True,,False,True,False,True,True,6.1291,0.0483,130.1958,0.01
+task_2,results,45,True,True,True,,False,True,False,True,True,6.845,0.0487,130.2062,0.0115
+task_2,results,46,True,True,True,,False,True,False,True,True,3.1332,0.0482,129.9257,0.0122
+task_2,results,47,True,True,True,,False,True,False,True,True,5.9064,0.0482,129.9483,0.0132
+task_2,results,48,True,True,True,,False,True,False,True,True,4.9483,0.0488,130.0118,0.0099
+task_2,results,49,True,True,True,,False,True,False,True,True,5.4691,0.0469,130.0548,0.011
+task_2,results,50,True,True,True,,False,True,False,True,True,6.085,0.049,129.8415,0.0109
+task_3,initial,51,False,False,False,unsupported syntax FunctionDef,False,False,False,False,True,141.0704,141.0925,0.0,0.0096
+task_3,initial,52,False,False,False,unsupported syntax FunctionDef,False,False,False,False,True,111.1322,111.1593,0.0,0.0086
+task_3,initial,53,False,False,False,unsupported syntax FunctionDef,False,False,False,False,True,148.144,148.164,0.0,0.0076
+task_3,initial,54,False,False,False,unsupported syntax FunctionDef,False,False,False,False,True,143.6559,143.6758,0.0,0.0143
+task_3,initial,55,False,False,False,unsupported syntax FunctionDef,False,False,False,False,True,124.5642,124.5887,0.0,0.0066
+task_3,initial,56,False,False,False,unsupported syntax FunctionDef,False,False,False,False,True,155.2127,155.2316,0.0,0.0053
+task_3,initial,57,False,False,False,unsupported syntax FunctionDef,False,False,False,False,True,146.1254,146.146,0.0,0.0081
+task_3,initial,58,False,False,False,unsupported syntax FunctionDef,False,False,False,False,True,143.171,143.19,0.0,0.0073
+task_3,initial,59,False,False,False,unsupported syntax FunctionDef,False,False,False,False,True,146.5159,146.5367,0.0,0.006
+task_3,initial,60,False,False,False,unsupported syntax FunctionDef,False,False,False,False,True,155.0964,155.1172,0.0,0.0095
+task_3,initial,61,False,False,False,unsupported syntax FunctionDef,False,False,False,False,True,131.5368,131.5568,0.0,0.0055
+task_3,initial,62,False,False,False,unsupported syntax FunctionDef,False,False,False,False,True,120.8674,120.8955,0.0,0.0091
+task_3,initial,63,False,False,False,unsupported syntax FunctionDef,False,False,False,False,True,149.9791,150.0008,0.0,0.0058
+task_3,initial,64,False,False,False,unsupported syntax FunctionDef,False,False,False,False,True,148.9175,148.9422,0.0,0.0085
+task_3,initial,65,False,False,False,unsupported syntax FunctionDef,False,False,False,False,True,130.1322,130.1502,0.0,0.0091
+task_3,v01,51,False,False,False,IK_UNREACHABLE,False,False,False,False,True,141.0704,141.0925,0.0,0.0096
+task_3,v01,52,False,False,False,IK_UNREACHABLE,False,False,False,False,True,111.1322,111.1593,0.0,0.0086
+task_3,v01,53,False,False,False,IK_UNREACHABLE,False,False,False,False,True,148.144,148.164,0.0,0.0076
+task_3,v01,54,False,False,False,IK_UNREACHABLE,False,False,False,False,True,143.6559,143.6758,0.0,0.0143
+task_3,v01,55,False,False,False,IK_UNREACHABLE,False,False,False,False,True,124.5642,124.5887,0.0,0.0066
+task_3,v01,56,False,False,False,IK_UNREACHABLE,False,False,False,False,True,155.2127,155.2316,0.0,0.0053
+task_3,v01,57,False,False,False,IK_UNREACHABLE,False,False,False,False,True,146.1254,146.146,0.0,0.0081
+task_3,v01,58,False,False,False,IK_UNREACHABLE,False,False,False,False,True,143.171,143.19,0.0,0.0073
+task_3,v01,59,False,False,False,IK_UNREACHABLE,False,False,False,False,True,146.5159,146.5367,0.0,0.006
+task_3,v01,60,False,False,False,IK_UNREACHABLE,False,False,False,False,True,155.0964,155.1172,0.0,0.0095
+task_3,v01,61,False,False,False,IK_UNREACHABLE,False,False,False,False,True,131.5368,131.5568,0.0,0.0055
+task_3,v01,62,False,False,False,IK_UNREACHABLE,False,False,False,False,True,120.8674,120.8955,0.0,0.0091
+task_3,v01,63,False,False,False,IK_UNREACHABLE,False,False,False,False,True,149.9791,150.0008,0.0,0.0058
+task_3,v01,64,False,False,False,IK_UNREACHABLE,False,False,False,False,True,148.9175,148.9422,0.0,0.0085
+task_3,v01,65,False,False,False,IK_UNREACHABLE,False,False,False,False,True,130.1322,130.1502,0.0,0.0091
+task_3,v02,51,False,False,False,IK_UNREACHABLE,False,True,False,False,False,191.6306,141.0886,137.344,0.0099
+task_3,v02,52,False,False,False,IK_UNREACHABLE,False,True,False,False,False,171.1473,111.1566,136.199,0.0102
+task_3,v02,53,False,False,False,IK_UNREACHABLE,False,True,False,False,False,201.1018,148.1674,135.9899,0.0103
+task_3,v02,54,False,False,False,IK_UNREACHABLE,False,True,False,False,False,198.6604,143.6731,136.3735,0.0143
+task_3,v02,55,False,False,False,IK_UNREACHABLE,False,True,False,False,False,182.9224,124.5902,136.3877,0.0093
+task_3,v02,56,False,False,False,IK_UNREACHABLE,False,False,False,False,False,162.2357,155.2322,0.0,0.0068
+task_3,v02,57,False,False,False,IK_UNREACHABLE,False,False,False,False,False,203.0142,146.1473,0.0,0.0081
+task_3,v02,58,False,False,False,IK_UNREACHABLE,False,True,False,False,False,198.0846,143.1933,136.0897,0.0088
+task_3,v02,59,False,False,False,IK_UNREACHABLE,False,True,False,False,False,200.7988,146.5369,136.3391,0.0089
+task_3,v02,60,False,False,False,IK_UNREACHABLE,False,True,False,False,False,206.9484,155.1179,136.2817,0.0095
+task_3,v02,61,False,False,False,IK_UNREACHABLE,False,False,False,False,False,709.8211,131.6088,0.0,2.0068
+task_3,v02,62,False,False,False,IK_UNREACHABLE,False,True,False,False,False,179.544,120.8932,139.3455,0.0101
+task_3,v02,63,False,False,False,IK_UNREACHABLE,False,True,False,False,False,203.2287,149.996,136.2198,0.0109
+task_3,v02,64,False,False,False,IK_UNREACHABLE,False,True,False,False,False,201.5329,148.94,136.2107,0.0097
+task_3,v02,65,False,False,False,IK_UNREACHABLE,False,True,False,False,False,188.3178,130.1507,135.7514,0.0117
+task_3,v03,51,False,False,False,line 27: undefined name 'buffer',False,False,False,False,True,141.0704,141.0925,0.0,0.0096
+task_3,v03,52,False,False,False,line 27: undefined name 'buffer',False,False,False,False,True,111.1322,111.1593,0.0,0.0086
+task_3,v03,53,False,False,False,line 27: undefined name 'buffer',False,False,False,False,True,148.144,148.164,0.0,0.0076
+task_3,v03,54,False,False,False,line 27: undefined name 'buffer',False,False,False,False,True,143.6559,143.6758,0.0,0.0143
+task_3,v03,55,False,False,False,line 27: undefined name 'buffer',False,False,False,False,True,124.5642,124.5887,0.0,0.0066
+task_3,v03,56,False,False,False,line 27: undefined name 'buffer',False,False,False,False,True,155.2127,155.2316,0.0,0.0053
+task_3,v03,57,False,False,False,line 27: undefined name 'buffer',False,False,False,False,True,146.1254,146.146,0.0,0.0081
+task_3,v03,58,False,False,False,line 27: undefined name 'buffer',False,False,False,False,True,143.171,143.19,0.0,0.0073
+task_3,v03,59,False,False,False,line 27: undefined name 'buffer',False,False,False,False,True,146.5159,146.5367,0.0,0.006
+task_3,v03,60,False,False,False,line 27: undefined name 'buffer',False,False,False,False,True,155.0964,155.1172,0.0,0.0095
+task_3,v03,61,False,False,False,line 27: undefined name 'buffer',False,False,False,False,True,131.5368,131.5568,0.0,0.0055
+task_3,v03,62,False,False,False,line 27: undefined name 'buffer',False,False,False,False,True,120.8674,120.8955,0.0,0.0091
+task_3,v03,63,False,False,False,line 27: undefined name 'buffer',False,False,False,False,True,149.9791,150.0008,0.0,0.0058
+task_3,v03,64,False,False,False,line 27: undefined name 'buffer',False,False,False,False,True,148.9175,148.9422,0.0,0.0085
+task_3,v03,65,False,False,False,line 27: undefined name 'buffer',False,False,False,False,True,130.1322,130.1502,0.0,0.0091
+task_3,v04,51,False,False,False,IK_UNREACHABLE,False,True,False,False,False,1211.1197,139.7382,137.3443,11.6976
+task_3,v04,52,False,False,False,IK_UNREACHABLE,False,True,True,False,False,6357.3777,120.4362,136.1989,175.6456
+task_3,v04,53,False,False,False,IK_UNREACHABLE,False,True,False,False,True,219.1941,148.1676,135.9898,0.0103
+task_3,v04,54,False,False,False,IK_UNREACHABLE,False,True,False,False,True,218.3102,143.6734,136.3724,0.0143
+task_3,v04,55,False,False,False,IK_UNREACHABLE,False,True,True,False,False,1798.675,3.8914,136.3876,184.4054
+task_3,v04,56,False,False,False,IK_UNREACHABLE,False,False,False,False,True,183.9333,155.231,0.0,0.0078
+task_3,v04,57,False,False,False,IK_UNREACHABLE,False,False,False,False,False,207.4848,146.1458,0.0,0.01
+task_3,v04,58,False,False,False,IK_UNREACHABLE,False,True,True,False,False,1231.1567,111.2436,136.0896,198.8473
+task_3,v04,59,False,False,False,IK_UNREACHABLE,False,True,False,False,False,1240.5633,144.5851,136.339,10.0906
+task_3,v04,60,False,False,False,IK_UNREACHABLE,False,True,True,False,False,2188.1382,107.8435,136.2815,206.7455
+task_3,v04,61,False,False,False,IK_UNREACHABLE,False,False,False,False,True,709.5563,131.6126,0.0,2.0068
+task_3,v04,62,False,False,False,IK_UNREACHABLE,False,True,False,False,True,193.6144,120.8904,139.3439,0.0101
+task_3,v04,63,False,False,False,IK_UNREACHABLE,False,True,False,False,True,224.1116,150.0009,136.2183,0.0109
+task_3,v04,64,False,False,False,IK_UNREACHABLE,False,True,False,False,False,785.2241,147.7144,136.2106,11.2765
+task_3,v04,65,False,False,False,IK_UNREACHABLE,False,True,True,False,False,1371.7212,111.577,135.7514,188.6119
+task_3,v05,51,False,False,False,IK_UNREACHABLE,False,True,False,False,False,174.0919,204.1017,130.2364,109.8957
+task_3,v05,52,False,False,False,IK_UNREACHABLE,False,True,True,False,False,987.0318,6.1842,130.201,168.3756
+task_3,v05,53,False,False,False,IK_UNREACHABLE,False,True,False,False,False,255.6359,148.5649,129.6851,18.5947
+task_3,v05,54,False,False,False,IK_UNREACHABLE,False,True,False,False,False,187.4698,143.679,129.5793,0.0143
+task_3,v05,55,False,False,False,IK_UNREACHABLE,False,True,False,False,False,254.1072,126.0584,130.2171,15.8204
+task_3,v05,56,False,False,False,IK_UNREACHABLE,False,False,False,False,False,153.4607,155.2336,4.3573,0.0069
+task_3,v05,57,False,False,False,IK_UNREACHABLE,False,False,False,False,False,209.2015,146.1457,0.0,0.0087
+task_3,v05,58,False,False,False,IK_UNREACHABLE,False,True,False,False,False,182.8187,146.8147,129.9171,18.5579
+task_3,v05,59,False,False,False,IK_UNREACHABLE,False,True,False,False,False,183.2193,143.1196,129.9156,17.2771
+task_3,v05,60,False,False,False,IK_UNREACHABLE,False,True,False,False,False,196.8469,155.1178,129.5168,0.0104
+task_3,v05,61,False,False,False,IK_UNREACHABLE,False,False,False,False,False,116.1002,131.5628,0.0,0.0089
+task_3,v05,62,False,False,False,IK_UNREACHABLE,False,False,False,False,False,110.9005,120.889,5.3341,0.0104
+task_3,v05,63,False,False,False,IK_UNREACHABLE,False,True,False,False,False,183.271,146.4928,130.266,18.066
+task_3,v05,64,False,False,False,IK_UNREACHABLE,False,True,False,False,False,182.6674,208.7869,130.455,85.0711
+task_3,v05,65,False,False,False,IK_UNREACHABLE,False,True,False,False,False,163.9355,137.2135,129.5487,58.2974
+task_3,v06,51,False,False,False,IK_UNREACHABLE,False,True,False,False,True,173.0669,141.0915,128.3746,0.01
+task_3,v06,52,True,False,False,,False,False,False,False,True,731.5603,247.9862,0.0,188.983
+task_3,v06,53,True,False,False,,False,True,True,False,True,2853.1008,126.7642,128.5029,190.0601
+task_3,v06,54,True,False,False,,False,True,True,False,True,2060.9443,124.7675,128.0215,186.8602
+task_3,v06,55,True,False,False,,False,True,True,False,True,3438.2247,1666.6395,127.8138,1738.7667
+task_3,v06,56,True,False,False,,False,True,True,False,True,2307.1804,128.8188,130.6634,195.6818
+task_3,v06,57,True,False,False,,False,True,True,False,True,690.461,79.6883,123.555,210.963
+task_3,v06,58,True,False,False,,False,True,True,False,True,2416.5728,141.2349,127.9497,187.4291
+task_3,v06,59,True,False,False,,False,True,True,False,True,2129.4559,132.5796,127.8659,189.2308
+task_3,v06,60,True,False,False,,False,True,True,False,True,3145.6617,110.5345,128.6954,230.7025
+task_3,v06,61,True,False,False,,False,False,False,False,True,721.0235,3904.5344,0.0,3810.9246
+task_3,v06,62,True,False,False,,False,False,True,False,True,721.8075,2944.635,0.0,2933.9815
+task_3,v06,63,True,False,False,,False,True,True,False,True,2088.2939,135.7779,128.2195,191.8692
+task_3,v06,64,False,False,False,IK_UNREACHABLE,False,True,False,False,True,178.3862,148.9397,128.3153,0.0115
+task_3,v06,65,True,False,False,,False,True,True,False,True,3130.9854,1581.4234,127.6302,1654.068
+task_3,v07,51,True,False,False,,False,True,True,False,True,17.5557,697.6254,164.0091,793.6607
+task_3,v07,52,True,False,False,,False,True,True,False,True,161.3589,816.6893,162.3648,890.5948
+task_3,v07,53,True,False,False,,False,True,True,False,True,17.034,116.2601,162.3727,253.1179
+task_3,v07,54,True,False,False,,False,True,True,False,True,17.0666,789.2794,161.9314,874.4786
+task_3,v07,55,True,False,False,,False,True,True,False,True,130.8082,353.3997,162.3335,256.5687
+task_3,v07,56,True,False,False,,False,True,True,False,True,20.5103,7.9258,162.6252,195.5748
+task_3,v07,57,True,False,False,,False,False,True,False,True,1643.7375,105.4692,0.0,229.324
+task_3,v07,58,True,False,False,,False,True,True,False,True,20.7715,1064.1206,162.3837,1182.2247
+task_3,v07,59,True,False,False,,False,True,True,False,True,16.7579,679.7176,162.3529,771.1477
+task_3,v07,60,True,False,False,,False,True,True,False,True,758.9348,843.7701,162.3083,895.7901
+task_3,v07,61,True,False,False,,False,True,True,False,True,17.779,200.5844,162.3327,214.2094
+task_3,v07,62,True,False,False,,False,False,False,False,True,717.32,345.7849,0.0,246.7787
+task_3,v07,63,True,False,False,,False,True,True,False,True,17.4891,141.2418,162.3965,286.7627
+task_3,v07,64,True,False,False,,False,True,True,False,True,16.9534,141.2936,163.6655,272.2803
+task_3,v07,65,True,False,False,,False,True,True,False,True,148.9992,88.562,162.3979,211.6892
+task_3,holdout,66,True,False,False,,False,True,True,False,True,158.2688,161.1586,162.3569,258.6527
+task_3,holdout,67,True,False,False,,False,True,True,False,True,17.8632,757.1945,162.3605,839.3109
+task_3,holdout,68,True,False,False,,False,True,True,False,True,17.9276,700.9306,162.4122,765.0372
+task_3,holdout,69,True,False,False,,False,True,True,False,True,885.625,842.4803,131.5119,890.6598
+task_3,holdout,70,True,False,False,,False,True,True,False,True,17.0394,850.0678,162.3912,923.1232
+task_3,holdout,71,True,False,False,,False,True,True,False,True,16.04,8.3266,162.3615,197.6732
+task_3,holdout,72,True,False,False,,False,True,True,False,True,17.5604,992.6811,163.7784,1099.3145
+task_3,holdout,73,True,False,False,,False,True,True,False,True,16.792,8.1046,162.3744,206.1173
+task_3,holdout,74,True,False,False,,False,False,True,False,True,702.6023,168.1146,0.0,309.5868
+task_3,holdout,75,True,False,False,,False,True,True,False,True,115.8781,1186.1633,162.3061,1221.9555
+task_3,holdout,76,True,False,False,,False,False,True,False,True,702.6786,7.7052,0.0,195.2032
+task_3,holdout,77,True,False,False,,False,True,True,False,True,16.9182,851.7907,162.3748,926.4193
+task_3,holdout,78,True,False,False,,False,True,True,False,True,15.589,703.475,162.366,795.3531
+task_3,holdout,79,True,False,False,,False,False,True,False,True,681.8555,10.9262,0.0,181.6917
+task_3,holdout,80,True,False,False,,False,True,True,False,True,17.9129,154.2105,162.3215,226.7421
+task_3,results,1,True,False,False,,False,True,True,False,True,16.9821,139.6683,162.3854,282.9767
+task_3,results,2,True,False,False,,False,True,True,False,True,18.3,4412.7127,162.3768,4439.4082
+task_3,results,3,True,False,False,,False,True,True,False,True,15.5298,8.768,162.3879,187.9792
+task_3,results,4,True,False,False,,False,False,True,False,True,9609.0336,14.3592,0.0,177.9189
+task_3,results,5,True,False,False,,False,True,True,False,True,15.8341,117.9146,162.3829,207.3882
+task_3,results,6,True,False,False,,False,True,True,False,True,16.7605,7.1624,162.4039,180.0999
+task_3,results,7,True,False,False,,False,False,False,False,True,677.1492,801.6613,0.0,742.7137
+task_3,results,8,True,False,False,,False,True,True,False,True,17.49,172.7455,162.376,230.1556
+task_3,results,9,True,False,False,,False,False,True,False,True,49.8137,677.8302,0.0,754.4375
+task_3,results,10,True,False,False,,False,False,True,False,True,135.8769,132.3506,0.0,264.8291
+task_3,results,11,True,False,False,,False,True,True,False,True,16.7751,1002.6498,162.4024,1099.2379
+task_3,results,12,True,False,False,,False,True,True,False,True,17.3924,834.1806,162.4115,926.8333
+task_3,results,13,True,False,False,,False,True,True,False,True,26.9584,111.2348,162.6456,223.5131
+task_3,results,14,True,False,False,,False,False,True,False,False,46.43,139.3156,0.0,284.1307
+task_3,results,15,True,False,False,,False,True,True,False,True,686.014,1134.6925,162.357,1098.1195
+task_3,results,16,True,False,False,,False,True,True,False,True,18.1127,121.5862,162.3245,224.7382
+task_3,results,17,True,False,False,,False,True,True,False,True,16.0547,157.9667,162.327,294.1617
+task_3,results,18,True,False,False,,False,True,True,False,True,21.2402,144.0692,162.3402,196.4683
+task_3,results,19,True,False,False,,False,True,True,False,True,19.9955,966.2024,162.3799,1058.5445
+task_3,results,20,True,False,False,,False,True,True,False,True,16.5874,207.7476,162.3475,248.04
+task_3,results,21,True,False,False,,False,False,True,False,True,94.0187,796.3117,0.0,869.6618
+task_3,results,22,True,False,False,,False,True,True,False,True,164.1279,27.6975,162.36,177.7255
+task_3,results,23,True,False,False,,False,True,True,False,False,136.4761,151.9879,162.372,196.41
+task_3,results,24,True,False,False,,False,True,True,False,True,17.2447,747.272,162.3667,816.0609
+task_3,results,25,False,False,False,IK_UNREACHABLE,False,True,True,False,True,272.0124,8.074,127.5668,187.8274
+task_3,results,26,True,False,False,,False,True,True,False,True,769.9523,1024.3358,162.3638,1089.0703
+task_3,results,27,True,False,False,,False,True,True,False,True,787.8463,1111.0471,162.346,1217.9817
+task_3,results,28,True,False,False,,False,False,True,False,True,5899.4277,10.8737,0.0,178.6985
+task_3,results,29,True,False,False,,False,True,True,False,True,17.1478,6.9932,162.3964,190.0893
+task_3,results,30,True,False,False,,False,True,True,False,True,161.4185,730.1238,162.3926,806.0394
+task_3,results,31,True,False,False,,False,False,True,False,True,677.1596,8.0841,0.0,194.4658
+task_3,results,32,True,False,False,,False,True,True,False,False,125.5305,166.7141,162.3586,212.6168
+task_3,results,33,True,False,False,,False,False,True,False,True,679.7225,133.0668,0.0,258.9734
+task_3,results,34,True,False,False,,False,True,True,False,True,21.3883,1063.8962,162.3765,1086.7809
+task_3,results,35,True,False,False,,False,False,True,False,True,3486.0677,8.0163,0.0,207.0949
+task_3,results,36,True,False,False,,False,True,True,False,True,17.0228,163.2665,162.2782,295.6496
+task_3,results,37,True,False,False,,False,True,True,False,True,17.2277,142.3084,162.3867,285.6747
+task_3,results,38,False,False,False,IK_UNREACHABLE,False,True,True,False,True,15.2938,4.594,166.9918,198.113
+task_3,results,39,True,False,False,,False,True,True,False,False,107.8944,166.1802,162.3871,212.0743
+task_3,results,40,True,False,False,,False,False,True,False,True,258.1602,11.7694,0.0,166.8536
+task_3,results,41,True,False,False,,False,True,True,False,True,16.74,170.008,162.4028,312.3776
+task_3,results,42,True,False,False,,False,True,True,False,True,26.0675,11.6191,162.2781,178.8341
+task_3,results,43,True,False,False,,False,True,True,False,True,17.1099,764.2747,162.357,828.1642
+task_3,results,44,True,False,False,,False,True,True,False,True,17.145,118.3213,162.3748,244.654
+task_3,results,45,True,False,False,,False,False,True,False,True,6341.7644,146.1015,0.0,282.7171
+task_3,results,46,True,False,False,,False,True,True,False,True,16.3901,137.1272,167.9233,277.5223
+task_3,results,47,True,False,False,,False,True,True,False,True,17.2298,949.9167,162.3862,1054.6167
+task_3,results,48,True,False,False,,False,True,True,False,True,18.4707,1115.6098,162.3432,1179.7388
+task_3,results,49,True,False,False,,False,True,True,False,True,16.862,131.6519,162.3121,270.9611
+task_3,results,50,True,False,False,,False,False,False,False,True,2388.2618,2355.8145,0.0,2324.4352

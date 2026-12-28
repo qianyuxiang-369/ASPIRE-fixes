@@ -22,6 +22,7 @@ from pathlib import Path
 
 MOTION_SPANS = {
     "move_to_pose",
+    "move_by_pose",
     "move_to_joints",
     "plan_motion",
     "execute_trajectory",
@@ -44,6 +45,19 @@ def load_json(path: Path) -> dict | None:
 
 def load_trials(eval_root: Path) -> list[dict]:
     """Load the newest finalized run per seed from a candidate's eval root."""
+    # Use the exact run ids scored by the evaluator, even after partial reruns.
+    summary = load_json(eval_root.parent / "eval_results.json")
+    if summary and "trial_results" in summary:
+        return [
+            dict(
+                seed=f"{row['seed']:04d}",
+                run_dir=Path(row["run_dir"]),
+                outcome=load_json(Path(row["run_dir"]) / "outcome.json") or row,
+                success=row["task_success"],
+            )
+            for row in summary["trial_results"]
+            if row.get("run_dir")
+        ]
     by_seed: dict[str, tuple[float, Path, dict]] = {}
     for outcome_path in eval_root.glob("*/*/*/*/*/outcome.json"):
         outcome = load_json(outcome_path)
@@ -105,8 +119,12 @@ def extract_signals(trial: dict) -> dict:
         "empty_prompts": [],
         "prompts": [],
     }
+    # The PyRobot adapter records SDK calls inside a single program span.
+    for directory in span_call_dirs(run_dir, "pyrobot-simulation"):
+        output = load_json(directory / "output.json") or {}
+        spans.extend(output.get("calls", []))
     for span in spans:
-        name = str(span.get("name", ""))
+        name = str(span.get("name") or span.get("tool", ""))
         base = name.rsplit(".", maxsplit=1)[-1]
         if base in MOTION_SPANS:
             sig["motion_calls"] += 1

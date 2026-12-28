@@ -654,6 +654,7 @@ class RunRecorder:
         error: object = None,
         cleanup_errors: tuple[str, ...] = (),
         success_observed_step: int | None = None,
+        video_index: Mapping[str, object] | None = None,
     ) -> None:
         if self.finalized:
             return
@@ -704,7 +705,8 @@ class RunRecorder:
         )
         atomic_json(
             self.root / "media/video-index.json",
-            {"fps": self.frequency / self.video_frame_stride, "frames": self.video_frames},
+            video_index
+            or {"fps": self.frequency / self.video_frame_stride, "frames": self.video_frames},
         )
         self.identity.update(status="finalized", finished_at=_now())
         atomic_json(self.root / "run.json", self.identity)

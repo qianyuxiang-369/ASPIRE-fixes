@@ -36,6 +36,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from campaign import ROOT, heldout_seeds, resolve_run_root
 from campaign import task_dir as campaign_task_dir
 
+sys.path.insert(0, str(ROOT / "src"))
+from cap_harness.environments import camera_size
+
 # Historical default partition; the effective one comes from the campaign's
 # campaign.json (init_run.py --heldout-count), see main().
 HELDOUT_SEEDS = list(range(1, 51))
@@ -107,7 +110,7 @@ def build_identity(
     camera_width: int,
     camera_height: int,
 ) -> dict:
-    return {
+    identity = {
         "benchmark": benchmark,
         "suite": suite,
         "task_id": task_id,
@@ -118,6 +121,11 @@ def build_identity(
         "camera_width": camera_width,
         "camera_height": camera_height,
     }
+    if benchmark == "pyrobot-sim":
+        from cap_harness.pyrobot.benchmark import simulation_fingerprint
+
+        identity["simulation_sha256"] = simulation_fingerprint()
+    return identity
 
 
 def run_id_for_identity(identity: dict) -> str:
@@ -136,6 +144,10 @@ def _stated_horizon(benchmark: str, suite: str, task_id: int) -> int:
     keeps working where that registry is not importable.
     """
     try:
+        if benchmark == "pyrobot-sim":
+            from cap_harness.pyrobot.benchmark import HORIZON
+
+            return HORIZON
         if benchmark == "robosuite":
             from cap_harness.robosuite.registry import RobosuiteTaskRegistry
 
@@ -202,8 +214,8 @@ def parse_args() -> argparse.Namespace:
             "states, falling back to 1000 where none is stated"
         ),
     )
-    parser.add_argument("--camera-width", type=int, default=800)
-    parser.add_argument("--camera-height", type=int, default=512)
+    parser.add_argument("--camera-width", type=int)
+    parser.add_argument("--camera-height", type=int)
     parser.add_argument(
         "--cap-harness",
         default="cap-harness",
@@ -228,6 +240,9 @@ def parse_args() -> argparse.Namespace:
         help="retire a batch worker after N seeds (only with --workers > 1)",
     )
     args = parser.parse_args()
+    args.camera_width, args.camera_height = camera_size(
+        args.benchmark, args.camera_width, args.camera_height
+    )
     if args.max_steps is None:
         # Stage 2 IS the measurement, so it must not re-introduce the flat budget
         # the registry exists to replace: a hardcoded 1000 hands `close_drawer`
@@ -331,6 +346,13 @@ def record_trial(
     about what a seed did.
     """
     trial = read_seed_outcome(run_dir) if run_dir else None
+    if (
+        trial
+        and trial["termination_reason"] == "harness_error"
+        and manifest.get("identity", {}).get("benchmark") == "pyrobot-sim"
+    ):
+        print(f"seed {seed:02d}: simulation failed to run, see {run_dir}", flush=True)
+        return False
     if trial is None:
         print(f"seed {seed:02d}: NO ARTIFACT exit={exit_code}", flush=True)
         return False
@@ -505,8 +527,10 @@ def main() -> int:
         args.init_mode = "seeded" if args.benchmark == "libero-pro" else "saved"
     if args.workers < 1:
         raise SystemExit("--workers must be at least 1")
-    if args.workers > 1 and args.benchmark not in {"libero-pro", "robosuite"}:
-        raise SystemExit("worker reuse only supports libero-pro and robosuite; use --workers 1")
+    if args.workers > 1 and args.benchmark not in {"libero-pro", "pyrobot-sim", "robosuite"}:
+        raise SystemExit(
+            "worker reuse only supports libero-pro, pyrobot-sim and robosuite; use --workers 1"
+        )
     if args.init_mode != "saved" and args.benchmark != "libero-pro":
         raise SystemExit(
             "init_mode 'seeded' is only supported for the libero-pro benchmark; "

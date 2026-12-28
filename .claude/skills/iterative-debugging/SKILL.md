@@ -1,15 +1,37 @@
 ---
 name: iterative-debugging
-description: "Run the baseline-free CaP iterative debugging (fix loop) pipeline on a user-supplied list of benchmark tasks: inspect one initial observed scene per task, generate task-level code, debug failures on development seeds using recorded run artifacts, validate on the held-out partition, grade the skill library against what actually worked, and promote only those patterns a verifier could reproduce the fix from."
+description: "For a natural-language PyRobot G1-swap simulation goal (双罐仿真任务), or a benchmark task list. Run the baseline-free CaP iterative debugging (fix loop) pipeline on a user-supplied list of benchmark tasks: inspect one initial observed scene per task, generate task-level code, debug failures on development seeds using recorded run artifacts, validate on the held-out partition, grade the skill library against what actually worked, and promote only those patterns a verifier could reproduce the fix from."
 ---
 
 # Iterative Debugging (Fix Loop)
 
+## PyRobot simulation from a natural-language goal
+
+In the configured PyRobot simulation environment, act as the coordinator. Use
+`.venv-pyrobot/bin/python -IB` for all scripts. List the public catalog with
+`-m cap_harness.pyrobot.tasks` and match the requested outcomes semantically.
+Resolve only unambiguous supported goals. Explain unsupported goals or conflicting
+constraints before starting. Never substitute a similar score or a live device.
+
+Export just the selected keys with the same module followed by the keys to a temporary
+JSON file. Pass it to `scripts/init_run.py --tasks` in this skill. Save the original request
+and mapping in RUN_ROOT/curriculum.md. Follow the normal pipeline below using
+`--benchmark pyrobot-sim --suite g1_swap`, saved initialization and the PyRobot cap-harness.
+Skip the tabletop Setup and other providers. Use scripts/dispatch.py worker and verify
+from this skill (not the raw templates). The dispatched version budget and full development
+sweeps take precedence over first-seed debugging in the generic coordinator guide.
+Use fresh workers without conversation
+history, one dispatch file per task, no extra hints. Freeze before validation. Only independently
+replicated prose may enter skills/pyrobot.md for subsequent tasks. Report misses as well as
+passes. Never transfer a solution or tune on validation.
+
+## Other benchmarks
+
 For BEHAVIOR-1K (R1 Pro on Isaac Sim) use the sibling folder
 [behavior/SKILL.md](behavior/SKILL.md). It is a **different protocol**, not just different
 prompts: those tasks are long-horizon, so each seed grows its own policy one code block at a
-time, and the campaign freezes a skill library rather than a program. Everything below is for
-the tabletop benchmarks (LIBERO-Pro, Robosuite).
+time, and the campaign freezes a skill library rather than a program. For PyRobot simulation use the [PyRobot profile](pyrobot-sim.md)
+with this workflow. Its SDK, observation and runtime settings replace the tabletop defaults.
 
 Use this skill to run a coordinated debugging campaign over any list of CaP benchmark tasks.
 No external baseline code or baseline output directory is used. Runs use

@@ -11,11 +11,10 @@ from aiohttp.test_utils import TestServer
 import numpy as np
 from pyrobot_sdk import Robot
 
+from .scenes import NAMES, Scene
 from .sdk_example import prepare, run
 from .serve import application
-from .swap_sim import SwapSimulation
 
-NAMES = ("red", "black")
 TASKS = ("lift", "transfer", "swap")
 
 
@@ -29,7 +28,8 @@ class Evaluation:
         if task == "swap":
             self.goal.update(red=self.start["black"], black=self.start["red"])
         elif task == "transfer":
-            self.goal["red"] = self.start["red"] + [0, 0.12, 0]
+            # The transfer destination follows the cabinet, not an offset source can.
+            self.goal["red"] = robot.red_origin + [0, 0.12, 0]
         elif task != "lift":
             raise ValueError(task)
         self.height = dict.fromkeys(NAMES, 0.0)
@@ -109,10 +109,12 @@ class Evaluation:
         )
 
 
-async def episode(directory, solver_port, task, execute, *, record=None, ready=False):
+async def episode(directory, solver_port, task, execute, *, robot=None, record=None, ready=False):
     """A fresh local server for one trial. Only its URL is given to the client."""
-    robot = SwapSimulation()
+    if robot is None:
+        robot = Scene()
     app = application(directory, solver_port, robot)
+    robot.configure(app)
     async with TestServer(app, host="127.0.0.1") as server:
         url = str(server.make_url("")).rstrip("/")
         if ready:
