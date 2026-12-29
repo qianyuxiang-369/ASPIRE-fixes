@@ -226,6 +226,7 @@ def station():
                     "/robot/gripper",
                     "/robot/move-to-pose",
                     "/robot/move-by-pose",
+                    "/robot/move-joint-trajectory",
                 ):
                     s.commands.append(body)
                     if path == "/robot/observe-area":
@@ -267,7 +268,7 @@ def station():
                             ):
                                 for axis in "xyz":
                                     pose[axis] += delta["d" + axis]
-                    elif s.mode != "skipped" and body.get("arm") != "dual":
+                    elif s.mode != "skipped" and "waypoints" not in body:
                         if body.get("arm") == "right":
                             if "target_pose" in body:
                                 s.right_pose = dict(body["target_pose"])
@@ -353,6 +354,7 @@ def test_all_sdk_methods_and_permissions(station, native):
         "get_skillhand",
         "set_skillhand",
         "observe_area",
+        "move_joint_trajectory",
     }
     assert all("cap_sdk__" + n in graph["tools"] for n in station.caps["supported_apis"])
     assert graph["capabilities"]["sdk_version"] == "0.1.0"
@@ -1742,6 +1744,39 @@ result=[s.data[0].opening_ratio,s.data[1].opening_ratio,s.data[1].gripper_width]
             assert station.commands[-1]["action"] == [action, action]
 
 
+def test_g1_joint_motion_through_tools_and_policy(station):
+    station.caps["robot_model"] = "agibot_g1"
+    station.caps["supported_apis"].append("move_joint_trajectory")
+    assert "move_joint_trajectory" not in PyRobotSession(station.robot).available()
+    bridge = PyRobotBridge(PyRobotSession(station.robot, allow_motion=True))
+    q = [0.1, -0.2, 0.3, -0.1, 0.5, -0.6, 0.7]
+    event = dict(after_waypoint=0, arm="left", action={"opening_ratio": 0.35}, duration_s=0.8)
+    args = dict(waypoints=[q], segment_durations_s=[0.4], arm="left")
+    pose = dict(target_pose=station.pose, arm="left", duration_s=1.0, joint_reference=q)
+    try:
+        assert not bridge.call("cap_sdk__move_to_pose", pose).isError
+        assert not bridge.call("cap_sdk__move_joint_trajectory", args).isError
+        with_hand = dict(args, hand_events=[event])
+        assert not bridge.call("cap_sdk__move_joint_trajectory", with_hand).isError
+        result = policy(
+            bridge,
+            f"q = {q}\n"
+            "pyrobot.move_to_pose(pyrobot.get_state('left').data.ee_pose, 1., 'left', joint_reference=q)\n"
+            f"result = pyrobot.move_joint_trajectory([q], [.4], 'left', hand_events=[{event}])",
+        )
+        assert result["ok"] and result["result"]["success"]
+        assert station.commands == [pose, args, with_hand, pose, with_hand]
+        assert station.paths.count(("POST", "/robot/move-joint-trajectory")) == 3
+        station.mode = "unknown"
+        failure = bridge.call("cap_sdk__move_joint_trajectory", args).structuredContent
+        assert failure["backend_error"]["code"] == "MOTION_STATE_UNKNOWN"
+        assert (
+            failure["motion_locked"] and "move_joint_trajectory" not in bridge.session.available()
+        )
+    finally:
+        bridge.arrays.close()
+
+
 def test_mujoco_extensions(station):
     from cap_harness.pyrobot import server
 
@@ -1763,7 +1798,7 @@ def test_mujoco_extensions(station):
     try:
         assert set(
             b.call("get_capability_graph").structuredContent["sdk_policy"]["methods"]
-        ) == set(METHODS) - {"get_station"}
+        ) == set(METHODS) - {"get_station", "move_joint_trajectory"}
         angles = {"left": [0.1, 0.2, 0.3, 0.4, 0.5, 0.6], "right": [0.0] * 6}
         assert b.call("cap_sdk__set_skillhand", dict(targets=angles)).structuredContent["ok"]
         assert station.commands == [dict(targets=angles, duration_s=1.0)]

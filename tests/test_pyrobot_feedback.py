@@ -34,7 +34,8 @@ def test_selection_preserves_success_and_uses_safe_progress(feedback):
     assert rank(passed) > rank(release) > rank(lift) > rank(motion) > rank(idle) > rank(collision)
 
 
-def test_post_run_feedback(feedback, tmp_path):
+@pytest.mark.parametrize("motion", ["pyrobot.move_by_pose", "pyrobot.move_joint_trajectory"])
+def test_post_run_feedback(feedback, tmp_path, motion):
     def write(path, value):
         p = tmp_path / path
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -53,7 +54,7 @@ def test_post_run_feedback(feedback, tmp_path):
         "trace/calls/one/output.json",
         dict(
             calls=[
-                dict(ok=True, tool="pyrobot.move_by_pose"),
+                dict(ok=True, tool=motion),
                 dict(ok=False, tool="pyrobot.move_to_pose", error=error),
             ]
         ),

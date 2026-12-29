@@ -30,7 +30,7 @@
 按 [G1-swap 环境说明](pyrobot-g1-swap.md) 准备独立仿真环境。从仓库根目录执行，使用与双罐仿真一致的 simple 求解参数。
 
 ```bash
-repos="${PYROBOT_REPOS:-$PWD/third_party/机器人统一接口/repos}"
+repos="${PYROBOT_REPOS:-$PWD/.venv-pyrobot/repos}"
 PYTHONPATH="$repos/rosbridge" OPENBLAS_NUM_THREADS=1 \
   .venv-pyrobot-mujoco/bin/python -B experiments/pyrobot/preflight.py \
   "$repos/pyrobotool_backend/configs/robots/agibot_g1/profile.json" plan.json \

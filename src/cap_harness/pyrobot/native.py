@@ -37,8 +37,16 @@ METHODS = {
     "For closed bounds use bbox=BBox3D((xmin,ymin,zmin), (xmax,ymax,zmax)). "
     "base_link xyz float32 Nx3 metres and optional rgb uint8. May be stale after motion.",
     "stop": "Stop via this Robot. Interrupts any other running policy's subsequent motions.",
-    "move_to_pose": "Motion. Absolute Pose6D in base_link (m, XYZW), positive duration_s.",
+    "move_to_pose": "Motion. Absolute Pose6D in base_link (m, XYZW), positive duration_s. "
+    "Optional joint_reference: G1 single arm only, 7 joint angles (rad) in joint_names "
+    "order. The backend verifies the solution against the reference and target pose.",
     "move_by_pose": "Motion. DeltaPose6D in base_link (m, rotation vector rad). Repeats add up.",
+    "move_joint_trajectory": "Motion. One G1 single-arm operation (left or right). "
+    "1-1000 absolute waypoints, each with 7 angles (rad) in joint_names order, one duration "
+    "(0.2-30 s) per waypoint. Optional hand_events require set_gripper. Up to 32 "
+    "events with strictly increasing zero-based after_waypoint, same arm, action "
+    "('open', 'close' or {'opening_ratio': r}) and duration_s (0.2-10). "
+    "The arm waits for hand feedback at each event.",
     "set_gripper": "Motion. Use for whole-hand gestures and grasp extent. 'open', 'close', "
     "S2 width (m) or S6 {'opening_ratio': r} (0 closed to 1 open). Verify the requested "
     "extent with get_state before restoring. Only 'open' and 'close' broadcast for dual.",
@@ -59,6 +67,7 @@ MOTIONS = frozenset(
     {
         "move_to_pose",
         "move_by_pose",
+        "move_joint_trajectory",
         "set_gripper",
         "start_global_scan",
         "observe_area",
@@ -110,7 +119,7 @@ def policy_signature(signature) -> str:
 def description(name: str) -> str:
     signature, _, _ = binding(name)
     text = f"pyrobot.{name}{policy_signature(signature)}  {METHODS[name]}"
-    if "arm" in signature.parameters:
+    if "arm" in signature.parameters and name != "move_joint_trajectory":
         text += " arm='left'/'right'/'dual'. Dual lists use [left, right]."
     return text
 

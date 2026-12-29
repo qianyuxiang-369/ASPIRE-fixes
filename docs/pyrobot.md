@@ -1,6 +1,6 @@
 # 通过 PyRobot SDK 接入真机和 G1 仿真
 
-PyRobot 服务持有一个独占的 `pyrobot_sdk.Robot` 会话，在本机无损提供 MCP 工具。策略通过 `cap_run_program(code=...)` 或直接工具 `cap_sdk__<方法名>` 调用 `pyrobot-sdk 0.1.0` 的 11 个标准接口及 3 个 G1 MuJoCo 扩展，不改写坐标系、单位、四元数顺序或夹爪开度，不附加客户端限幅或隐式复检。标准接口受本次会话的 `supported_apis` 和运动权限约束。仿真扩展见下文。
+PyRobot 服务持有一个独占的 `pyrobot_sdk.Robot` 会话，在本机无损提供 MCP 工具。策略通过 `cap_run_program(code=...)` 或直接工具 `cap_sdk__<方法名>` 调用 `pyrobot-sdk 0.1.0` 的 12 个标准接口及 3 个 G1 MuJoCo 扩展，不改写坐标系、单位、四元数顺序或夹爪开度，不附加客户端限幅或隐式复检。标准接口受本次会话的 `supported_apis` 和运动权限约束。仿真扩展见下文。
 
 ## 按目标选择入口
 
@@ -15,7 +15,7 @@ PyRobot 服务持有一个独占的 `pyrobot_sdk.Robot` 会话，在本机无损
 
 ## B4.3 实验基线
 
-标签 `pyrobot-b4.3` 固定了 `src/cap_harness/pyrobot/` 中的适配层、工具说明和策略执行规则，以及 `scripts/start_pyrobot_agent.sh` 中的基础提示词。复现该基线请使用标签内的安装脚本及依赖表，配套 wheel 为 `ebe98355`、后端为 `8143eab` 加随包深度补丁。下文描述后续的 Flat60 修订。新任务的目标、参考答案和评分阈值留在实验侧。基线不包含第三方软件包、模型权重或本机配置。
+标签 `pyrobot-b4.3` 固定了 `src/cap_harness/pyrobot/` 中的适配层、工具说明和策略执行规则，以及 `scripts/start_pyrobot_agent.sh` 中的基础提示词。复现该基线请使用标签内的安装脚本及依赖表，配套 wheel 为 `ebe98355`、后端为 `8143eab` 加随包深度补丁。下文描述当前依赖版本。新任务的目标、参考答案和评分阈值留在实验侧。基线不包含第三方软件包、模型权重或本机配置。
 
 ## 首次安装
 
@@ -25,7 +25,7 @@ PyRobot 服务持有一个独占的 `pyrobot_sdk.Robot` 会话，在本机无损
 scripts/install_pyrobot_sdk.sh
 ```
 
-脚本首次检出 `third_party/机器人统一接口/repos/pyrobot-sdk`，从本地 Git 提交安装到独立的 Python 3.10 环境 `.venv-pyrobot`。默认固定为下表的官方提交 `f730b8d`，即使本地检出实验分支也使用该版本。可传入其他提交或分支名。升级到上游 main 时先退出运行中的会话，再执行以下命令。
+脚本首次检出 `third_party/机器人统一接口/repos/pyrobot-sdk`，从本地 Git 提交安装到独立的 Python 3.10 环境 `.venv-pyrobot`。默认固定为下表的官方提交 `200fcbd`，即使本地检出实验分支也使用该版本。可传入其他提交或分支名。升级到上游 main 时先退出运行中的会话，再执行以下命令。
 
 ```bash
 git -C third_party/机器人统一接口/repos/pyrobot-sdk fetch origin main
@@ -40,8 +40,8 @@ scripts/install_pyrobot_sdk.sh origin/main
 
 | 本地依赖 | 验收版本 |
 | --- | --- |
-| `repos/pyrobot-sdk` | Git `f730b8d53013f00b33576cebfba5b56346b20e52` |
-| `repos/pyrobotool_backend` | Git `463e112bf2c0523a42a8a55433f34a58e27100ce` |
+| `repos/pyrobot-sdk` | Git `200fcbd188db2baaca24d31ff50af95eda1274f1` |
+| `repos/pyrobotool_backend` | Git `9359b6d2b297cd710770df74d530644b431cc712` |
 | `repos/rosbridge` | Git `301c88093b196697aef2152d8f1c8cd3ac494385` |
 
 ## 从 S2 试用版升级
@@ -172,7 +172,8 @@ result = {"capture": shot, "median_m": median_m}
 | `pyrobot.get_state(arm)` | `ArmState` 或双侧列表，保留关节、位姿（`base_link`、米、XYZW）、可空 `gripper_width`（米）、`opening_ratio`（S6 比例）和时间戳 |
 | `pyrobot.get_raw_wrench(arm)` | `Wrench` 或双侧列表，保留 `force`、`torque`、`frame_id` 和可空时间戳 |
 | `pyrobot.capture(camera)` | 原始 RGB、可空对齐深度、内外参、相机名和时间戳 |
-| `pyrobot.move_to_pose(target_pose, duration_s, arm)` | `Pose6D(x,y,z,qx,qy,qz,qw)` 或双侧列表，基座系米、XYZW |
+| `pyrobot.move_to_pose(target_pose, duration_s, arm, *, joint_reference=None)` | `Pose6D(x,y,z,qx,qy,qz,qw)` 或双侧列表，基座系米、XYZW。G1 单臂可按 `joint_names` 顺序给出 7 个关节参考角，单位弧度 |
+| `pyrobot.move_joint_trajectory(waypoints, segment_durations_s, arm, *, hand_events=None)` | G1 单臂一次提交整条轨迹，每个航点给出 7 个绝对关节角（弧度）。1～1000 个航点，每段 0.2～30 秒 |
 | `pyrobot.move_by_pose(delta_pose, duration_s, arm)` | `DeltaPose6D(dx,dy,dz,drx,dry,drz)` 或双侧列表，默认分量均为 0，基座系米及旋转向量弧度 |
 | `pyrobot.set_gripper(action, arm, duration_s=1.0)` | `"open"`、`"close"`、S2 米制开度、S6 字典 `{"opening_ratio": 0.5}` 或双侧列表。S6 的 0 表示闭合，1 表示张开 |
 | `pyrobot.observe_area(camera, duration_s, *, target_point=None, azimuth=None, elevation=None, distance=None, roll=None, camera_pose=None)` | 检查相机 `active_observation`。按光学位姿 `Pose6D` 或目标点 `Vec3` 加方位、仰角指定视角。手臂运动后返回 `Observation`，不自动回位 |
@@ -182,6 +183,8 @@ result = {"capture": shot, "median_m": median_m}
 | `pyrobot.start_global_scan(horizontal_range=None, vertical_range=None, horizontal_step=None, vertical_step=None)` | 多视角扫描可能移动头部与腰部。角度和步长为弧度，省略项由后端决定 |
 | `pyrobot.get_scene_point_cloud(bbox=None)` | 全量或 `BBox3D(min_xyz,max_xyz)` 闭区间裁剪。两角可用三元组或 `Vec3`。返回 `base_link` 米制 XYZ 和可空 RGB |
 | `pyrobot.stop()` | 同一个 `Robot` 的停止请求。只要后端开放 `stop` 即可调用；无论通过独立 `cap_sdk__stop` 还是策略内 `pyrobot.stop()` 调用，都会中断其他正在运行策略的后续运动 |
+
+轨迹中的 `hand_events` 最多 32 个，要求另有 `set_gripper` 权限。每个事件指定从 0 开始且严格递增的 `after_waypoint`、同侧 `arm`、`action`（`"open"`、`"close"` 或 `{"opening_ratio": r}`）和 `duration_s`（0.2～10 秒）。官方 Backend 在该航点等待手部反馈。长轨迹可通过 `cap_sdk__move_joint_trajectory` 直接传参，避免超出策略源码长度限制。适配层不会拆分轨迹或在缺少权限时改用逐点运动。
 
 - 所有 SDK 调用都返回原版 `Result(success, data, error)`。检查 `.success` 后再访问 `.data` 或 `.error.code/message/details`。相对调整视角时从同一相机的 `Observation.camera_pose` 计算光学位姿目标，`ArmState.ee_pose` 供末端运动使用。主动观测成功时由 SDK 读取 `/operations/{id}/result`，直接使用新观测，不再补拍。其余运动方法成功时 `.data` 为 `None`。外层 `ok=true` 表示本次策略或工具执行、全部 SDK 调用和结果导出均成功。策略处理了某次 SDK 失败时，外层仍为 `ok=false`，保留策略的 `result`、逐次 `calls` 和最后一次 `backend_error`。任务是否达成还要看实测反馈。
 - 策略支持变量赋值、增量赋值（`+=` 等）、元组解包、四则与幂运算（`**`）、切片、布尔掩码、SDK 字段读取、条件、`for ... in range(...)` 以及 `sdk_policy` 列出的 `np.*` / `np.linalg.*`（含 `np.indices`、`np.inf`、`np.pi`、`np.deg2rad`、`np.rad2deg`、`np.linalg.norm`）和内建函数。末尾顶格写 `result = ...`，或在末尾 `if/else` 每条分支都以 `result = ...` 结束。每段最多 16384 字符，循环总迭代最多 4096 次。禁止导入、任意方法调用、字段或下标写入和无界循环。
@@ -230,7 +233,7 @@ result = [obs.camera, obs.timestamp, obs.intrinsics, obs.camera_pose, obs.depth 
 
 ### 运动权限与场景有效性
 
-默认只读。**注意：`--allow-motion` 会开放后端 `supported_apis` 授权的全部原生 SDK 运动与扫描接口**（`move_to_pose`、`move_by_pose`、`set_gripper`、`observe_area`、`start_global_scan`）。经核验的 G1 MuJoCo 会话还可用 `set_skillhand`。启用前提是后端同时开放 `stop`。服务端不附加额外位移/时长限制、不改写开度、不拆分双臂、不自动重发。仅在现场确认机型、工作空间、监督和独立硬件急停后启用。
+默认只读。**注意：`--allow-motion` 会开放后端 `supported_apis` 授权的全部原生 SDK 运动与扫描接口**（`move_to_pose`、`move_by_pose`、`move_joint_trajectory`、`set_gripper`、`observe_area`、`start_global_scan`）。经核验的 G1 MuJoCo 会话还可用 `set_skillhand`。启用前提是后端同时开放 `stop`。服务端不附加额外位移/时长限制、不改写开度、不拆分双臂、不自动重发。仅在现场确认机型、工作空间、监督和独立硬件急停后启用。
 
 - 整体开合使用 `set_gripper`，用 `get_state` 核对 S2 的 `gripper_width`（米）或 S6 的 `opening_ratio`（0 闭至 1 开）。G1 仿真中的独立指姿用 `set_skillhand` 和 `get_skillhand` 核对各轴弧度，此时整体开度可能为空。执行依赖动作或恢复前先记录目标阶段的实测反馈。缺少证据时标为未验证，恢复结果单独判断。适配层不自动补查。
 - ASPIRE 在每段策略内检查此前的 SDK 调用。任一调用返回 `success=False` 后，仍可按会话权限读取反馈、调用 `stop()` 并返回错误。若同段继续请求运动，执行器在下发前中断该段，保留 `calls` 和 `backend_error`。这能防止前伸失败后无条件后退。先核对错误和实测状态，只有会话有效、运动未锁定且恢复条件满足时，才另起策略执行恢复。字段为 `None` 本身不会触发中断。
@@ -259,35 +262,47 @@ result = [obs.camera, obs.timestamp, obs.intrinsics, obs.camera_pose, obs.depth 
 
 ## 官方 Backend 离线验收
 
-以下命令从 ASPIRE 根目录运行。已验证厂商仓库 `pyrobotool_backend` 的 `463e112` 和 SDK 0.1.0。首次安装时使用独立环境和 `--no-config`，避免继承 ASPIRE 根项目的依赖覆盖规则。
+在项目根目录运行。需要本地三个仓库已包含上表指定的提交。缺少提交时请先在对应仓库执行 `git fetch origin`。
 
 ```bash
-vendor="$PWD/third_party/机器人统一接口"
-backend="$vendor/repos/pyrobotool_backend"
-py="$PWD/.venv-pyrobot-backend/bin/python"
-uv --no-config venv --python 3.11 .venv-pyrobot-backend
-uv --no-config pip install --python "$py" -r "$backend/pyproject.toml" --extra dev --extra aruco \
-  numpy==1.26.4 opencv-python-headless==4.11.0.86 scipy "git+file://$vendor/repos/pyrobot-sdk@f730b8d53013f00b33576cebfba5b56346b20e52"
-uv --no-config pip check --python "$py"
+scripts/install_pyrobot_sdk.sh --all
 ```
+
+`--all` 同步客户端，并为 Backend 和 MuJoCo 分别准备 Python 3.11 环境。脚本按上表三个提交导出 SDK、Backend 和 rosbridge 所需的 `kinematic_solver`、`robo_rosbridge`，用 `.venv-pyrobot/repos` 指向当前组合。导出文件独立于厂商工作区，切换上游分支不会改变本次仿真环境。Backend 和 rosbridge 的完整提交号可查各自目录下的 `REVISION`。需要复现其他组合时，可用 `PYROBOT_REPOS` 指向包含三个仓库的目录，客户端 SDK 也要安装对应版本。
 
 ### B1 运行官方离线测试
 
-在临时目录运行厂商当前提交的源码，保留厂商网络隔离和超时设置。临时目录随子 Shell 退出清理。两个机型的定向用例已包含在全套中。
+保留厂商离线网络限制和超时设置。以下命令用 MuJoCo 环境覆盖相机渲染用例。
 
 ```bash
 (
   set -eo pipefail
-  src=$(mktemp -d)
-  trap 'rm -rf -- "$src"' EXIT
-  git -C "$backend" archive HEAD | tar -x -C "$src"
-  cd "$src"
-  export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPYCACHEPREFIX="$src/.bytecode"
-  export PYTHONPATH="$src/src:$src/third_party:$src/pyrobot_mcp/src:$src/pyrobot_sdk/src:$src/pyrobot_workbench/src"
-  "$py" -m pytest -v tests/test_sdk_backend.py::test_all_public_methods
-  "$py" -m pytest -q
+  py="$PWD/.venv-pyrobot-mujoco/bin/python"
+  cd .venv-pyrobot/repos/pyrobotool_backend
+  export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
+  export PYTHONPATH="$PWD/src:$PWD/third_party:$PWD/pyrobot_mcp/src:$PWD/pyrobot_sdk/src:$PWD/pyrobot_workbench/src"
+  G1_RENDER_TESTS=1 MUJOCO_GL=egl "$py" -m pytest -q -p no:cacheprovider
 )
 ```
+
+### G1 空载换位接口验收
+
+使用随 SDK 发布的 `examples/G1-air-swap/trajectory.json`。以下测试只使用本机随机端口，无需启动外部服务。
+
+```bash
+(
+  r="$PWD/.venv-pyrobot/repos"
+  b="$r/pyrobotool_backend"
+  e="$r/pyrobot-sdk/examples/G1-air-swap"
+  export PYTHONPATH="$PWD/src:$e:$b:$b/src:$b/third_party:$b/scripts:$r/rosbridge"
+  export MUJOCO_GL=egl OPENBLAS_NUM_THREADS=1
+  .venv-pyrobot-mujoco/bin/python -B -m pytest -q tests/pyrobot_air_swap.py
+  .venv-pyrobot/bin/python -IB -m pytest -q tests/pyrobot_official_e2e.py::test_g1_reference_and_hand_permissions
+)
+```
+
+- 官方 MuJoCo 未声明整轨迹接口。按官方仿真示例用 `move_to_pose(joint_reference=...)` 回放 111 个航点，在 6 个边界调用 `set_gripper`，逐点比较关节和手部反馈。使用示例缩短的执行时间，不评测真机时序。
+- 官方 Backend 配合 FakeRobot 检查一次轨迹调用是否完整传递原始航点、时长和手部事件，并核验非法参数的错误返回。第二条命令用固定的模拟逆解、正解检查参考关节不匹配和未授权的手部事件。以上均为空载验证，不评估碰撞、抓取或带载搬运。
 
 ### B2 使用真实 GPT-6 Luna 和官方 FakeRobot
 
@@ -305,23 +320,14 @@ uv --no-config pip check --python "$py"
 
 从 ASPIRE 根目录操作。求解器和仿真使用独立的 Python 3.11 环境，ASPIRE 和 Code Agent 沿用 `.venv-pyrobot`。下列命令适用于有 EGL 的无桌面主机。无需启动真机 rosbridge 或连接隧道。
 
-首次准备仿真环境时执行一次安装。通过 `PYTHONPATH` 加载厂商源码，不在第三方目录安装或构建。
-
-```bash
-vendor="$PWD/third_party/机器人统一接口"
-uv --no-config venv --python 3.11 .venv-pyrobot-mujoco
-uv --no-config pip install --python .venv-pyrobot-mujoco/bin/python \
-  -r "$vendor/repos/pyrobotool_backend/pyproject.toml" --extra aruco --extra dev \
-  mujoco==4.2.0 scipy "git+file://$vendor/repos/pyrobot-sdk@f730b8d53013f00b33576cebfba5b56346b20e52"
-uv --no-config pip check --python .venv-pyrobot-mujoco/bin/python
-```
+首次使用先执行上面的 `scripts/install_pyrobot_sdk.sh --all`。
 
 SDK 的 `examples/G1-swap/run.py` 仍可独立运行。通过 Backend 和 MCP 使用双罐场景时，另见 [G1-swap 实验](pyrobot-g1-swap.md)。扩展和通用策略执行入口在 ASPIRE 中，场景资产直接读取原版 SDK 仓库。
 
 确认 18093、18094 和 18223 端口空闲。以下各终端均从 ASPIRE 根目录启动。第一个终端启动 G1 本机运动学求解器。
 
 ```bash
-repos="$PWD/third_party/机器人统一接口/repos"
+repos="${PYROBOT_REPOS:-$PWD/.venv-pyrobot/repos}"
 g1="$repos/pyrobotool_backend/configs/robots/agibot_g1"
 env -i PATH=/usr/bin:/bin PYTHONPATH="$repos/rosbridge" OPENBLAS_NUM_THREADS=1 \
   .venv-pyrobot-mujoco/bin/python -B -m kinematic_solver --backend simple \
@@ -329,7 +335,7 @@ env -i PATH=/usr/bin:/bin PYTHONPATH="$repos/rosbridge" OPENBLAS_NUM_THREADS=1 \
   --left-tcp-link Link_hand_l --right-tcp-link Link_hand_r
 ```
 
-第二个终端启动官方仿真后端。安装新版 SDK 后仍需重启仿真并重新扫描。启动脚本从本地仓库导出 `463e112` 到临时目录，退出时清理副本。默认使用标定场景。
+第二个终端启动官方仿真后端。安装新版 SDK 后仍需重启仿真并重新扫描。启动脚本复用安装时导出的 Backend 源码。默认使用标定场景。
 
 ```bash
 scripts/start_pyrobot_g1_mujoco.sh

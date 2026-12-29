@@ -93,18 +93,30 @@ def dependencies(code):
         raise ValueError("Standalone policy cannot use a previous session's references")
     scope = {**sdk_policy.BUILTINS, **CONSTRUCTORS, "range": range, "np": np, "pyrobot": None}
     sdk_policy._validate(code, METHODS, scope)
-    apis = {
-        n.attr
-        for n in nodes
-        if isinstance(n, ast.Attribute)
-        and isinstance(n.value, ast.Name)
-        and n.value.id == "pyrobot"
-    }
+    apis = set()
+    parameters = {}
+    for node in nodes:
+        match node:
+            case ast.Call(func=ast.Attribute(value=ast.Name(id="pyrobot"), attr=api)):
+                apis.add(api)
+            case _:
+                continue
+        # Both extensions shipped under the same SDK version as older request schemas.
+        for kw in node.keywords:
+            if kw.arg not in ("joint_reference", "hand_events"):
+                continue
+            if isinstance(kw.value, ast.Constant) and kw.value.value is None:
+                continue  # The SDK omits None on the wire.
+            parameters.setdefault(api, set()).add(kw.arg)
+            if kw.arg == "hand_events" and not (
+                isinstance(kw.value, ast.List) and not kw.value.elts
+            ):
+                apis.add("set_gripper")
     if apis & MUJOCO_EXTENSIONS:
         raise ValueError(f"Simulation-only methods: {sorted(apis & MUJOCO_EXTENSIONS)}")
     if apis & MOTIONS:
         apis.add("stop")  # required by PyRobotSession, never invoked here
-    return sorted(apis)
+    return sorted(apis), {name: sorted(fields) for name, fields in parameters.items()}
 
 
 def digest(data):
@@ -113,7 +125,7 @@ def digest(data):
 
 def freeze(policy, session, out, *, rgbd=(), state=(), evidence=()):
     code = policy.read_bytes()
-    apis = dependencies(code.decode())
+    apis, parameters = dependencies(code.decode())
     logged = session.parent / "policies"
     if logged.is_dir() and not any(p.read_bytes() == code for p in logged.glob("*.py")):
         raise ValueError("Policy does not match a logged program in the source session")
@@ -133,6 +145,7 @@ def freeze(policy, session, out, *, rgbd=(), state=(), evidence=()):
     manifest = dict(
         sdk_version=SDK_VERSION,
         required_apis=apis,
+        required_parameters=parameters,
         rgbd=rgbd,
         state=state,
         sha256={name: digest(data) for name, data in files.items()},
@@ -152,9 +165,21 @@ def compare(bundle, target):
     src = json.loads((bundle / "session.json").read_text())["capabilities"]
     dst = target["capabilities"]
     apis = set(dst["supported_apis"])
-    missing = sorted(set(manifest["required_apis"]) - apis)
+    required_apis = set(manifest["required_apis"])
+    required = manifest.get("required_parameters")
+    if required is None:  # Bundles frozen before parameter tracking.
+        inferred, required = dependencies((bundle / "policy.py").read_text())
+        required_apis.update(inferred)
+    missing = sorted(required_apis - apis)
     blocked = [f"api/{api}" for api in missing]
     unknown = []
+    for api, fields in required.items():
+        if api not in apis:
+            continue
+        supported = target.get("supported_parameters", {}).get(api)
+        for field in fields:
+            if supported is None or field not in supported:
+                (unknown if supported is None else blocked).append(f"parameter/{api}/{field}")
     samples = target.get("observations", {})
     for key in (
         "robot_model",
@@ -172,7 +197,7 @@ def compare(bundle, target):
     if sdk_version and sdk_version != manifest["sdk_version"]:
         unknown.append("sdk_version")
     for api in ("get_state", "get_raw_wrench"):
-        if api in manifest["required_apis"] and api in apis:
+        if api in required_apis and api in apis:
             for arm in src["arms"]:
                 if f"{api}/{arm}" not in samples:
                     unknown.append(f"{api}/{arm}")
@@ -184,7 +209,7 @@ def compare(bundle, target):
         elif state.get(attr) is None:
             blocked.append(field)
     cameras = {c["name"] for c in dst["cameras"] if c["rgb"] and c["depth"]}
-    if "capture" in manifest["required_apis"] and not manifest["rgbd"]:
+    if "capture" in required_apis and not manifest["rgbd"]:
         unknown.append("camera requirements unspecified")
     for group in manifest["rgbd"]:
         keys = ["capture/" + name for name in group.split(",") if name in cameras]

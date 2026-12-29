@@ -50,6 +50,67 @@ def test_static_preflight(deploy, code, error):
         deploy.dependencies(code)
 
 
+def test_trajectory_dependencies(deploy):
+    call = "result = pyrobot.move_joint_trajectory([[0.0]*7], [1.0], 'left', hand_events={})"
+    arm = ["move_joint_trajectory", "stop"]
+    fields = {"move_joint_trajectory": ["hand_events"]}
+    assert deploy.dependencies(call.format("None")) == (arm, {})
+    assert deploy.dependencies(call.format("[]")) == (arm, fields)
+    for events in ("[{'action':'open'}]", "events"):
+        assert deploy.dependencies("events = []\n" + call.format(events)) == (
+            ["move_joint_trajectory", "set_gripper", "stop"],
+            fields,
+        )
+
+
+def _g1_bundle(deploy, station, tmp_path, code):
+    station.caps["robot_model"] = "agibot_g1"
+    station.caps["supported_apis"].append("move_joint_trajectory")
+    target = deploy.snapshot(station.robot)
+    session = tmp_path / "session.json"
+    session.write_text(json.dumps(target))
+    policy = tmp_path / "candidate.py"
+    policy.write_text(code)
+    bundle = tmp_path / "bundle"
+    return bundle, deploy.freeze(policy, session, bundle), target
+
+
+def test_legacy_trajectory_needs_hand_permission(deploy, station, tmp_path):
+    code = (
+        "event = {'arm':'left','after_waypoint':0,'action':'open','duration_s':1}\n"
+        "result = pyrobot.move_joint_trajectory([[0.0]*7], [1], 'left', hand_events=[event])"
+    )
+    bundle, manifest, target = _g1_bundle(deploy, station, tmp_path, code)
+    target["capabilities"]["supported_apis"].remove("set_gripper")
+    target["supported_parameters"] = {"move_joint_trajectory": ["hand_events"]}
+    assert deploy.compare(bundle, target)["blocked"] == ["api/set_gripper"]
+    del manifest["required_parameters"]
+    manifest["required_apis"].remove("set_gripper")
+    (bundle / "manifest.json").write_text(json.dumps(manifest))
+    assert deploy.compare(bundle, target)["blocked"] == ["api/set_gripper"]
+    assert not station.commands
+
+
+def test_reference_needs_backend_evidence(deploy, station, tmp_path):
+    code = "result = pyrobot.move_to_pose(Pose6D(0,0,0,0,0,0,1), 1, 'left', joint_reference={})"
+    assert deploy.dependencies(code.format("None"))[1] == {}
+    bundle, manifest, target = _g1_bundle(
+        deploy, station, tmp_path, "q = [0.0]*7\n" + code.format("q")
+    )
+    assert manifest["required_parameters"] == {"move_to_pose": ["joint_reference"]}
+    reason = "parameter/move_to_pose/joint_reference"
+    assert deploy.compare(bundle, target)["unverified"] == [reason]
+    del manifest["required_parameters"]  # Existing bundles must also be checked.
+    (bundle / "manifest.json").write_text(json.dumps(manifest))
+    assert deploy.compare(bundle, target)["unverified"] == [reason]
+    target["supported_parameters"] = {"move_to_pose": ["arm", "duration_s", "target_pose"]}
+    assert deploy.compare(bundle, target)["blocked"] == [reason]
+    target["supported_parameters"]["move_to_pose"].append("joint_reference")
+    report = deploy.compare(bundle, target)
+    assert not report["blocked"] and not report["unverified"]
+    assert not station.commands
+
+
 def test_source_policy_mismatch(deploy, tmp_path):
     (tmp_path / "policies").mkdir()
     (tmp_path / "policies/0001.py").write_text("result = 0")

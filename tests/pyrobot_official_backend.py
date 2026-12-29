@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 
 async def serve(root: Path, model: str, out: Path):
@@ -30,6 +31,14 @@ async def serve(root: Path, model: str, out: Path):
     with TemporaryDirectory() as temp, pytest.MonkeyPatch.context() as patch:
         async with fixture(Path(temp), patch, SimpleNamespace(param=configs[model])) as (op, send):
             assert isinstance(op.robot, official.FakeRobot) and op.profile["robot_id"] == model
+            # The upstream fixture stubs ordinary IK/FK only. Keep reference IK offline too.
+            solver = op.kinematic_solver
+            solver.solve_with_reference = AsyncMock(
+                return_value={
+                    **solver.solve.return_value,
+                    "verified_pose": solver.fk.return_value["pose"],
+                }
+            )
 
             # The fixture already started and froze its app. Only add a real HTTP listener.
             async def handle(request):

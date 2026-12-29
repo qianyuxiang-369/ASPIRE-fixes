@@ -20,7 +20,7 @@ def preflight(monkeypatch):
 
 @pytest.fixture
 def service(monkeypatch, preflight):
-    repos = Path(os.getenv("PYROBOT_REPOS", ROOT / "third_party/机器人统一接口/repos"))
+    repos = Path(os.getenv("PYROBOT_REPOS", ROOT / ".venv-pyrobot/repos"))
     profile = repos / "pyrobotool_backend/configs/robots/agibot_g1/profile.json"
     if not profile.is_file():
         pytest.skip("local G1 model not installed")

@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -15,7 +16,7 @@ import pytest
 from cap_harness.pyrobot.native import PyRobotSession
 from cap_harness.pyrobot.server import create_app
 
-BACKEND = ROOT / "third_party/机器人统一接口/repos/pyrobotool_backend"
+BACKEND = Path(os.getenv("PYROBOT_REPOS", ROOT / ".venv-pyrobot/repos")) / "pyrobotool_backend"
 PYTHON = ROOT / ".venv-pyrobot-backend/bin/python"
 
 TASK = """这是本机隔离的官方 FakeRobot 测试，未连接真机。只通过本会话的能力图和 cap_run_program
@@ -68,6 +69,18 @@ def fake_backend(model, out):
         assert proc.returncode == 0, out
 
 
+def test_g1_reference_and_hand_permissions(tmp_path):
+    """No model required. Exercise the fixture's fixed IK and arm-only permissions."""
+    with fake_backend("agibot_g1", tmp_path) as url, sdk.Robot(url) as robot:
+        pose = robot.get_state("left").data.ee_pose
+        assert robot.move_to_pose(pose, 1, "left", joint_reference=[0.0] * 7).success
+        mismatch = robot.move_to_pose(pose, 1, "left", joint_reference=[0.01] * 7)
+        assert mismatch.error.code == "IK_UNREACHABLE"
+        event = dict(after_waypoint=0, arm="left", action="close", duration_s=1.0)
+        denied = robot.move_joint_trajectory([[0.0] * 7], [1], "left", hand_events=[event])
+        assert denied.error.code == "UNSUPPORTED_CAPABILITY"
+
+
 @pytest.mark.parametrize("model", ["ubt_cruzr_s2", "agibot_g1"])
 def test_official_backend(model, monkeypatch):
     root = ROOT / "outputs/pyrobot-agent"
@@ -99,7 +112,8 @@ def verify_run(out, model):
         e["tool"] == "cap_run_program" and (run / e["policy_file"]).is_file() for e in events[1:]
     )
     calls = [c["tool"].removeprefix("pyrobot.") for e in events for c in e["calls"] or []]
-    assert set(calls) == set(caps["supported_apis"])
+    # The vendor fixture lists all routes even on S2. This task tests pose control.
+    assert set(calls) == set(caps["supported_apis"]) - {"move_joint_trajectory"}
     assert calls[-1] == "stop"
     motions = [r for r in requests if r["status"] == 202]
     s2 = model == "ubt_cruzr_s2"

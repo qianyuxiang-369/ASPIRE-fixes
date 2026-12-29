@@ -13,9 +13,7 @@ from pyrobot_backend.robot_actions import hand_endpoints, opening_ratio
 from scripts.g1_mujoco import FOLDER, MujocoG1
 
 REPOS = Path(
-    os.environ.get(
-        "PYROBOT_REPOS", Path(__file__).resolve().parents[2] / "third_party/机器人统一接口/repos"
-    )
+    os.environ.get("PYROBOT_REPOS", Path(__file__).resolve().parents[2] / ".venv-pyrobot/repos")
 )
 SCENE = REPOS / "pyrobot-sdk/examples/G1-swap/scene.xml"
 CLOSED_ANGLE = 0.153  # calibrated finger travel of the reduced hand in run.py

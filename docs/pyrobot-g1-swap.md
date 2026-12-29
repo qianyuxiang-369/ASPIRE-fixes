@@ -4,7 +4,7 @@ ASPIRE 的 `scripts/pyrobot_experiment.py` 负责在线执行、跨轮反馈和�
 
 ## 依赖和启动
 
-按 [PyRobot 环境说明](pyrobot.md) 准备独立的客户端和 MuJoCo 环境。验收使用 SDK `f730b8d`、Backend `463e112`、rosbridge `301c880`。安装 SDK 包后仍需保留场景文件。可在两个终端设置 `PYROBOT_REPOS` 指向同时包含三个原版仓库的目录。
+按 [PyRobot 环境说明](pyrobot.md) 准备独立的客户端和 MuJoCo 环境。验收使用 SDK `200fcbd`、Backend `9359b6d`、rosbridge `301c880`。使用 `scripts/install_pyrobot_sdk.sh --all` 安装依赖并导出场景文件。可在两个终端设置 `PYROBOT_REPOS` 指向同时包含三个原版仓库的目录。
 
 ## 用 ASPIRE 执行冻结策略
 
@@ -89,7 +89,7 @@ python -IB "$fix/run_validation.py" "${id[@]}" --gpu 0 --workers 4 \
 以下脚本也支持指定本机求解器。在 ASPIRE 根目录先启动求解器。
 
 ```bash
-repos="${PYROBOT_REPOS:-$PWD/third_party/机器人统一接口/repos}"
+repos="${PYROBOT_REPOS:-$PWD/.venv-pyrobot/repos}"
 g1="$repos/pyrobotool_backend/configs/robots/agibot_g1"
 PYTHONPATH="$repos/rosbridge" OPENBLAS_NUM_THREADS=1 \
   .venv-pyrobot-mujoco/bin/python -B -m kinematic_solver --backend simple \
@@ -101,7 +101,7 @@ PYTHONPATH="$repos/rosbridge" OPENBLAS_NUM_THREADS=1 \
 另开终端，在 ASPIRE 根目录先验证固定工位参考策略。若更换端口，在命令中指定 `--solver-port`，集成测试用 `G1_SOLVER_PORT`。参考策略仅用于场景回归和准备姿态，不传给 Agent。
 
 ```bash
-repos="${PYROBOT_REPOS:-$PWD/third_party/机器人统一接口/repos}"
+repos="${PYROBOT_REPOS:-$PWD/.venv-pyrobot/repos}"
 b="$repos/pyrobotool_backend"
 export PYTHONPATH="$b:$b/src:$b/third_party" MUJOCO_GL=egl OPENBLAS_NUM_THREADS=1
 sim=.venv-pyrobot-mujoco/bin/python

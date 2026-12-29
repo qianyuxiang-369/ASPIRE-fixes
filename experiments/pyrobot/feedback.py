@@ -24,7 +24,10 @@ def summarize(run):
     ik = next((step for step in execution.get("ik", []) if step["error"]), None)
     lifted = bool(score.get("lifts"))
     moved = any(
-        c["ok"] and c["tool"] in {"pyrobot.move_to_pose", "pyrobot.move_by_pose"} for c in calls
+        c["ok"]
+        and c["tool"]
+        in {"pyrobot.move_to_pose", "pyrobot.move_by_pose", "pyrobot.move_joint_trajectory"}
+        for c in calls
     )
     return dict(
         passed=outcome["task_success"],

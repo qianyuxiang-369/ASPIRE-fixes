@@ -19,7 +19,7 @@ HORIZON = 150_000  # 300 seconds at the scene's 2 ms timestep.
 
 
 def _repos():
-    return Path(os.getenv("PYROBOT_REPOS", ROOT / "third_party/机器人统一接口/repos")).resolve()
+    return Path(os.getenv("PYROBOT_REPOS", ROOT / ".venv-pyrobot/repos")).resolve()
 
 
 def simulation_fingerprint() -> str:

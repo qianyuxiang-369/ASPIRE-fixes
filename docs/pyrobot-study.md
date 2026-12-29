@@ -11,7 +11,7 @@
 以下命令从 ASPIRE 根目录执行。可以把 PYROBOT_REPOS 指向三个官方仓库的干净归档父目录。在本机 19125 启动与该组设置一致的求解器后，传入自己的实验目录。Codex 需要已登录，建议用独立工作目录，关闭 shell、记忆和其他 MCP 工具。实验输入来自本地受信任的清单，输出目录须由本批独占。
 
 ```bash
-export PYROBOT_REPOS="${PYROBOT_REPOS:-$PWD/third_party/机器人统一接口/repos}"
+export PYROBOT_REPOS="${PYROBOT_REPOS:-$PWD/.venv-pyrobot/repos}"
 backend="$PYROBOT_REPOS/pyrobotool_backend"
 export PYTHONPATH="$PWD/scripts:$backend:$backend/src:$backend/third_party"
 export MUJOCO_GL=egl PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1
