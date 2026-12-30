@@ -1,0 +1,10 @@
+method,n,proposal,ik_first,ik_all,endpoint_all,direct_first,direct_all,bend,clear,opposed,raised,retained,precontact,cabinet,other_contact,other_motion,self_hit
+axial,30,30,30,17,2,0,0,0,0,0,0,0,0,0,0,0,0
+eval-base-0,30,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+eval-base-1,30,30,15,13,3,1,0,3,3,0,0,0,3,0,0,0,0
+eval-optical-0,30,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+eval-optical-1,30,30,30,24,2,4,2,2,2,0,0,0,2,0,0,0,0
+native-base-0,30,30,14,7,0,0,0,0,0,0,0,0,0,0,0,0,0
+native-base-1,30,6,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+native-optical-0,30,30,15,13,6,0,0,6,6,1,1,1,4,0,0,1,0
+native-optical-1,30,30,29,22,9,2,0,8,8,4,4,4,5,0,0,0,0

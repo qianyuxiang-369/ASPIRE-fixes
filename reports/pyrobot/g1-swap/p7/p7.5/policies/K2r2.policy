@@ -1,0 +1,107 @@
+result = {'status': 'observation unavailable'}
+h = pyrobot.capture('head')
+w = pyrobot.capture('left_wrist')
+s = pyrobot.get_state('left')
+if not h.success:
+    result = h
+elif not w.success:
+    result = w
+elif not s.success:
+    result = s
+elif h.data is not None and w.data is not None and s.data is not None:
+    red = segment_text(h.data, 'red can')
+    black = segment_text(h.data, 'black can')
+    result = {'status': 'can segmentation failed', 'red': red.error, 'black': black.error}
+    if red.ok and black.ok and len(red.segmentations) > 0 and len(black.segmentations) > 0:
+        rc = mask_to_point_cloud(h.data, red.segmentations[0], trim_depth=True)
+        bc = mask_to_point_cloud(h.data, black.segmentations[0], trim_depth=True)
+        if len(rc.points) > 100 and len(bc.points) > 100:
+            z = float(np.percentile(rc.points[:,2], 1))
+            surface = measure_surface([h.data], z, tolerance=0.008)
+            rmin = np.min(rc.points, axis=0)
+            rmax = np.max(rc.points, axis=0)
+            bmin = np.min(bc.points, axis=0)
+            bmax = np.max(bc.points, axis=0)
+            cabinetbox = [float(surface.minimum[0])-0.18, float(surface.minimum[1])-0.02, z-0.3, float(surface.maximum[0])+0.02, float(surface.maximum[1])+0.02, z]
+            redbox = [float(rmin[0])-0.035, float(rmin[1])-0.02, z, float(rmax[0])+0.035, float(rmax[1])+0.02, float(rmax[2])+0.02]
+            bviewbox = [float(bmin[0])-0.035, float(bmin[1])-0.02, z, float(bmax[0])+0.035, float(bmax[1])+0.02, float(bmax[2])+0.02]
+            view = plan_view(s.data, w.data, [[float(surface.minimum[0])-0.10, float(surface.center[1]), z + 0.04]], 'left', boxes=[cabinetbox, redbox, bviewbox])
+            result = {'status': 'view planning failed', 'diagnostics': view.diagnostics}
+            if view.ok:
+                mv = pyrobot.move_joint_trajectory(view.segments[0], [3.0] * len(view.segments[0]), 'left')
+                result = mv
+                if mv.success:
+                    sv = pyrobot.get_state('left')
+                    result = sv
+                    if sv.success and sv.data is not None:
+                        if np.linalg.norm(np.asarray(sv.data.joint_positions) - np.asarray(view.waypoints[0])) < 0.1:
+                            v = pyrobot.capture('left_wrist')
+                            result = v
+                            if v.success and v.data is not None:
+                                surface = measure_surface([h.data, v.data], z, tolerance=0.008)
+                                result = {'status': 'surface incomplete', 'surface': surface}
+                                if len(surface.uncertain) == 0:
+                                    top = rc.points[rc.points[:,2] > np.max(rc.points[:,2]) - 0.008]
+                                    bt = bc.points[bc.points[:,2] > np.max(bc.points[:,2]) - 0.008]
+                                    if len(top) > 30 and len(bt) > 30:
+                                        rx = float((np.percentile(top[:,0], 5) + np.percentile(top[:,0], 95)) / 2)
+                                        ry = float((np.percentile(top[:,1], 5) + np.percentile(top[:,1], 95)) / 2)
+                                        rz = float((np.percentile(rc.points[:,2], 1) + np.percentile(rc.points[:,2], 99)) / 2)
+                                        bx = float((np.percentile(bt[:,0], 5) + np.percentile(bt[:,0], 95)) / 2)
+                                        by = float((np.percentile(bt[:,1], 5) + np.percentile(bt[:,1], 95)) / 2)
+                                        gx = float(surface.center[0])
+                                        gy = float(surface.center[1] + 0.190)
+                                        centers = [[rx, ry, rz], [rx, ry, rz], [rx, ry, rz + 0.135], [gx, gy, rz + 0.135], [gx, gy, rz], [gx, gy, rz]]
+                                        paths = axial_grasps(centers, [0,0,1], [0,0.05,0.102], samples=72, standoff=[0.06,0,0,0,0,0.06])
+                                        box = [float(surface.minimum[0])-0.03, float(surface.minimum[1])-0.03, z-0.2, float(surface.maximum[0])+0.03, float(surface.maximum[1])+0.03, z-0.005]
+                                        blackbox = [bx-0.04, by-0.04, z, bx+0.04, by+0.04, float(np.max(bc.points[:,2]))+0.02]
+                                        plan = plan_paths(sv.data, paths, 'left', boxes=[box, blackbox], free_segments=[0], swivel=True)
+                                        result = {'status': 'grasp planning failed', 'diagnostics': plan.diagnostics, 'surface': surface}
+                                        if plan.ok:
+                                            opened = pyrobot.set_gripper('open', 'left', 1.0)
+                                            result = opened
+                                            if opened.success:
+                                                os = pyrobot.get_state('left')
+                                                result = os
+                                                if os.success and os.data is not None and os.data.opening_ratio is not None and os.data.opening_ratio > 0.9:
+                                                    good = True
+                                                    for i in range(6):
+                                                        if good:
+                                                            if i == 0:
+                                                                move = pyrobot.move_joint_trajectory(plan.segments[i], [3.0] * len(plan.segments[i]), 'left')
+                                                            else:
+                                                                move = pyrobot.move_to_pose(plan.poses[i], 3.0, 'left', joint_reference=plan.waypoints[i])
+                                                            result = move
+                                                            if not move.success:
+                                                                good = False
+                                                            else:
+                                                                state = pyrobot.get_state('left')
+                                                                result = state
+                                                                if not state.success or state.data is None:
+                                                                    good = False
+                                                                elif np.linalg.norm(np.asarray(state.data.joint_positions) - np.asarray(plan.waypoints[i])) > 0.1:
+                                                                    result = {'status': 'pose feedback mismatch', 'waypoint': i}
+                                                                    good = False
+                                                                elif i == 1:
+                                                                    grip = pyrobot.set_gripper('close', 'left', 2.0)
+                                                                    result = grip
+                                                                    if not grip.success:
+                                                                        good = False
+                                                                    else:
+                                                                        gs = pyrobot.get_state('left')
+                                                                        result = gs
+                                                                        if not gs.success or gs.data is None or gs.data.opening_ratio is None:
+                                                                            good = False
+                                                                elif i == 4:
+                                                                    release = pyrobot.set_gripper('open', 'left', 2.0)
+                                                                    result = release
+                                                                    if not release.success:
+                                                                        good = False
+                                                                    else:
+                                                                        rs = pyrobot.get_state('left')
+                                                                        result = rs
+                                                                        if not rs.success or rs.data is None or rs.data.opening_ratio is None or rs.data.opening_ratio < 0.9:
+                                                                            good = False
+                                                    if good:
+                                                        final = pyrobot.capture('head')
+                                                        result = {'status': 'motions complete; placement unverified', 'observation': final}

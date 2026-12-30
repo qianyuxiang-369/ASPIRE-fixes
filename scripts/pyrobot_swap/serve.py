@@ -1,6 +1,7 @@
 """Start a loopback-only SDK server against the G1-swap scene."""
 
 import argparse
+import os
 from pathlib import Path
 import tempfile
 
@@ -29,6 +30,8 @@ def application(directory, solver_port, robot=None):
         skillhand_gripper=True,
         wrench_frames={},
     )
+    if os.environ.get("ASPIRE_PYROBOT_TRAJECTORY") == "1":
+        sdk["verified_apis"].append("move_joint_trajectory")
     for name, spec in sdk["cameras"].items():
         spec.update(rgb_camera=name, depth=True, aligned_depth=True)
     return app

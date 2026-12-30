@@ -6,10 +6,12 @@ PyRobot 服务持有一个独占的 `pyrobot_sdk.Robot` 会话，在本机无损
 
 | 目标 | 使用说明 |
 |---|---|
-| 用自然语言在 G1-swap 仿真中生成、修订和验证策略 | [原生 Fix Loop](pyrobot-g1-swap.md#原生-fix-loop) |
-| 离线复现已有策略并核对评分 | [P6.1 策略和实验记录](../reports/pyrobot/g1-swap/README.md) |
+| 用自然语言在 G1-swap 仿真中生成、修订和验证策略 | [自然语言入口](pyrobot-p9.md) · [原生 Fix Loop](pyrobot-g1-swap.md#原生-fix-loop) |
+| 启用多视角、抓取生成、G1 规划和无大模型回放 | [P8 操作指南](pyrobot-p8.md) |
+| 离线复现已有策略并核对评分 | [P9 修订前后回放](../reports/pyrobot/g1-swap/p9/README.md) · [P6.1 历史策略](../reports/pyrobot/g1-swap/README.md) |
 | 控制变量、批量回放和跨轮对照 | [CSV 对照实验](pyrobot-study.md) |
 | 离线检查末端目标、归档程序和比对能力 | [运动学预检](pyrobot-preflight.md) · [部署工具](pyrobot-deployment.md) |
+| 分阶段接入 ASPIRE 原生算法、验证自主迭代增益 | [P7 实施与验收计划](pyrobot-p7.md) |
 
 前两项只用本机仿真。无需启动真机服务或提供设备地址。离线预检和仿真成绩均不能替代真机验收。
 
@@ -187,7 +189,7 @@ result = {"capture": shot, "median_m": median_m}
 轨迹中的 `hand_events` 最多 32 个，要求另有 `set_gripper` 权限。每个事件指定从 0 开始且严格递增的 `after_waypoint`、同侧 `arm`、`action`（`"open"`、`"close"` 或 `{"opening_ratio": r}`）和 `duration_s`（0.2～10 秒）。官方 Backend 在该航点等待手部反馈。长轨迹可通过 `cap_sdk__move_joint_trajectory` 直接传参，避免超出策略源码长度限制。适配层不会拆分轨迹或在缺少权限时改用逐点运动。
 
 - 所有 SDK 调用都返回原版 `Result(success, data, error)`。检查 `.success` 后再访问 `.data` 或 `.error.code/message/details`。相对调整视角时从同一相机的 `Observation.camera_pose` 计算光学位姿目标，`ArmState.ee_pose` 供末端运动使用。主动观测成功时由 SDK 读取 `/operations/{id}/result`，直接使用新观测，不再补拍。其余运动方法成功时 `.data` 为 `None`。外层 `ok=true` 表示本次策略或工具执行、全部 SDK 调用和结果导出均成功。策略处理了某次 SDK 失败时，外层仍为 `ok=false`，保留策略的 `result`、逐次 `calls` 和最后一次 `backend_error`。任务是否达成还要看实测反馈。
-- 策略支持变量赋值、增量赋值（`+=` 等）、元组解包、四则与幂运算（`**`）、切片、布尔掩码、SDK 字段读取、条件、`for ... in range(...)` 以及 `sdk_policy` 列出的 `np.*` / `np.linalg.*`（含 `np.indices`、`np.inf`、`np.pi`、`np.deg2rad`、`np.rad2deg`、`np.linalg.norm`）和内建函数。末尾顶格写 `result = ...`，或在末尾 `if/else` 每条分支都以 `result = ...` 结束。每段最多 16384 字符，循环总迭代最多 4096 次。禁止导入、任意方法调用、字段或下标写入和无界循环。
+- 策略支持变量赋值、增量赋值（`+=` 等）、元组解包、四则与幂运算（`**`）、切片、布尔掩码、SDK 字段读取、条件、`for ... in range(...)` 以及 `sdk_policy` 列出的 `np.*` / `np.linalg.*`（含 `np.indices`、`np.inf`、`np.pi`、`np.deg2rad`、`np.rad2deg`、`np.linalg.norm`）和内建函数。数组支持 `.T` 及数值或布尔 `.astype(dtype, *, copy=True)`。所有执行路径都要给 `result` 赋值，可以在顶层预先设默认值。仅在循环内赋值无法保证有结果。每段最多 16384 字符，循环总迭代最多 4096 次。禁止导入、任意方法调用、字段或下标写入和无界循环。
 - 预检会拒绝既未提供也未在策略中赋值的名称（如误写的 `true`、`false`、`null`）。不分析每条分支的赋值顺序。预检还覆盖语法白名单、SDK 方法、构造器和 `np.linalg.*` 的参数绑定。含 `pyrobot.get_capabilities()` 时，动态权限在实际调用时检查。普通 NumPy 调用、变量取值、数组形状等仍可能在运行中报错。先完成必要计算，出错后核对 `calls`，不要重发已成功的动作。
 - 会话连接、2 秒心跳和退出释放由服务托管，`--timeout-s` 设置单次 HTTP 超时（默认 10 秒）。与原版 SDK 一致：运动操作互斥串行（并发运动返回 `ROBOT_BUSY`），在途运动或扫描期间仍可并发调用只读查询和 `cap_sdk__stop`。收到 `Ctrl+C`（`SIGINT`/`SIGTERM`）时会立刻锁死后续运动，若仍有在途运动会同步发起 `stop()` 中断，防止旧策略在退出期间继续下发动作。不要转发本机端口或与 Workbench 并行占用同一台设备。
 

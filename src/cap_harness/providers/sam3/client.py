@@ -6,7 +6,7 @@ import base64
 import binascii
 from collections.abc import Mapping
 import struct
-from typing import Any
+from typing import Any, NamedTuple
 import zlib
 
 import numpy as np
@@ -19,6 +19,13 @@ from cap_harness.providers.sam3.wire import SEGMENT_PATH, SEGMENT_POINT_PATH
 
 DEFAULT_SAM3_URL = "http://127.0.0.1:8114"
 MAX_SEGMENTATIONS = 5
+
+
+class RGBFrame(NamedTuple):
+    """An RGB-only source. SAM3 needs neither depth nor a camera transform."""
+
+    rgb: np.ndarray
+    frame: str
 
 
 def _png_chunk(kind: bytes, payload: bytes) -> bytes:
@@ -94,11 +101,13 @@ class Sam3Provider:
 
     def segment_text(
         self,
-        observation: CameraObservation,
+        observation: CameraObservation | RGBFrame,
         query: str,
     ) -> SegmentationSet:
-        if not isinstance(observation, CameraObservation):
-            return self._failure(ErrorCode.INVALID_REQUEST, "observation must be CameraObservation")
+        if not isinstance(observation, (CameraObservation, RGBFrame)):
+            return self._failure(
+                ErrorCode.INVALID_REQUEST, "expected CameraObservation or RGBFrame"
+            )
         if not isinstance(query, str) or not query.strip():
             return self._failure(ErrorCode.INVALID_REQUEST, "query must be a non-empty string")
         query = query.strip()
@@ -163,13 +172,15 @@ class Sam3Provider:
 
     def segment_points(
         self,
-        observation: CameraObservation,
+        observation: CameraObservation | RGBFrame,
         points_px: np.ndarray,
         *,
         point_labels: np.ndarray | None = None,
     ) -> SegmentationSet:
-        if not isinstance(observation, CameraObservation):
-            return self._failure(ErrorCode.INVALID_REQUEST, "observation must be CameraObservation")
+        if not isinstance(observation, (CameraObservation, RGBFrame)):
+            return self._failure(
+                ErrorCode.INVALID_REQUEST, "expected CameraObservation or RGBFrame"
+            )
         try:
             points = np.asarray(points_px, dtype=np.float64)
         except (TypeError, ValueError) as exc:

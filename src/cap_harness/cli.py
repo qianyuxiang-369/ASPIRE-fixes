@@ -283,7 +283,27 @@ def build_parser() -> argparse.ArgumentParser:
         help="initial-state selection, as `run --init-mode` (default: saved)",
     )
     batch.set_defaults(handler=_run_batch_command)
+    fix = subparsers.add_parser(
+        "pyrobot-fix", help="Run the autonomous PyRobot simulation Fix Loop"
+    )
+    fix.add_argument("goal", help="natural-language goal from the simulation task catalog")
+    fix.add_argument("--output-root", type=Path, help="new or matching resumable campaign")
+    fix.add_argument("--model", default="gpt-6.1-terra")
+    fix.add_argument("--workers", type=int, default=4)
+    fix.add_argument("--gpu", type=int, default=0)
+    fix.add_argument("--versions", type=int, choices=range(1, 9), default=8)
+    fix.add_argument("--develop-only", action="store_true", help="defer independent validation")
+    fix.add_argument(
+        "--blind-seeds", type=Path, help="shared sealed JSON list for matched comparisons"
+    )
+    fix.set_defaults(handler=_pyrobot_fix_command)
     return parser
+
+
+def _pyrobot_fix_command(args: argparse.Namespace) -> int:
+    from cap_harness.pyrobot.fix import run
+
+    return run(args)
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:

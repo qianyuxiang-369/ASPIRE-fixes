@@ -864,6 +864,51 @@ else:
     complete = branch + "    else:\n        result = 4"
     assert policy(native, complete)["result"] == 1
     assert policy(native, complete.replace("True", "False"))["result"] == 4
+    assert policy(native, "result = 3\nif False:\n    result = 1")["result"] == 3
+    assert policy(native, complete + "\nvalue = 42")["result"] == 1
+    assert not policy(native, "for i in range(0):\n    result = 3")["ok"]
+
+
+def test_runtime_error_points_to_policy_after_successful_call(native):
+    v = policy(native, "pyrobot.get_state('left')\nitems=[]\nresult = items[0]")
+    assert not v["ok"] and len(v["calls"]) == 1 and v["calls"][0]["ok"]
+    assert v["error"] == "line 3: IndexError: list index out of range"
+    # An error inside an approved function must still point at the caller.
+    v = policy(native, "a=np.zeros(2)\nresult=np.reshape(a, (3,))")
+    assert v["error"].startswith("line 2: ValueError:") and "Traceback" not in v["error"]
+
+
+def test_numpy_elementwise_bounds(native):
+    graph = native.call("get_capability_graph").structuredContent["sdk_policy"]
+    assert {"maximum", "minimum"}.issubset(graph["numpy"])
+    assert policy(native, "a=np.array([1,3])\nresult=list(np.minimum(np.maximum(a,2),3))")[
+        "result"
+    ] == [2, 3]
+    for code in ("np.maximum(a)", "np.minimum(a, 2, a)", "np.maximum(1, a, out=a)"):
+        v = policy(native, "pyrobot.get_state('left')\na=np.array([1])\nresult=" + code)
+        assert not v["ok"] and not v["calls"] and "output buffer" in v["error"]
+
+
+def test_numeric_array_methods(native):
+    v = policy(
+        native,
+        """a = np.array([[1,2], [3,4]], dtype=np.int32)
+b = a[:, :].astype(np.float32).T
+result = [str(a.dtype), str(b.dtype), b[0,1], np.transpose(b)[1,0],
+          bool(b[1,0].astype(dtype=np.bool_, copy=False))]""",
+    )
+    assert v["ok"] and v["result"] == ["int32", "float32", 3, 3, True]
+    for expr in (
+        "a.astype",
+        "a.astype()",
+        "a.astype('O')",
+        "a.tofile('x')",
+        "a.T.copy()",
+        "a.astype(np.float32, out=a)",
+        "_astype(a, np.int32)",
+        "a.__class__.astype(a, int)",
+    ):
+        assert not policy(native, "a = np.array([1])\nresult = " + expr)["ok"], expr
 
 
 def test_agent_policy_diagnostics(station, native):

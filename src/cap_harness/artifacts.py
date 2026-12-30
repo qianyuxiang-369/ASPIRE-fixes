@@ -573,7 +573,27 @@ class RunRecorder:
         )
         if camera is None or camera.rgb.shape[:2] != first.mask.shape:
             return
-        rgb = np.asarray(camera.rgb)
+        image, records = self.render_masks(camera.rgb, segmentations)
+        self.overlay_index += 1
+        directory = self.root / "media/overlays"
+        directory.mkdir(parents=True, exist_ok=True)
+        stem = f"sam3-{self.overlay_index:06d}-{_component(first.camera_name)}"
+        image.save(directory / f"{stem}.png", optimize=True)
+        atomic_json(
+            directory / f"{stem}.json",
+            {
+                "camera_name": first.camera_name,
+                "camera_frame": first.frame,
+                "image_shape": list(first.mask.shape),
+                "candidates": records,
+            },
+        )
+
+    @staticmethod
+    def render_masks(rgb, segmentations):
+        """Render same-frame SAM candidates with the recorder's colors, boxes and labels."""
+        first = segmentations[0]
+        rgb = np.asarray(rgb)
         if np.issubdtype(rgb.dtype, np.floating):
             rgb = np.rint(rgb * 255.0)
         overlay = np.asarray(rgb, dtype=np.uint8).copy()
@@ -613,10 +633,6 @@ class RunRecorder:
                     "mask_pixels": int(np.count_nonzero(mask)),
                 }
             )
-        self.overlay_index += 1
-        directory = self.root / "media/overlays"
-        directory.mkdir(parents=True, exist_ok=True)
-        stem = f"sam3-{self.overlay_index:06d}-{_component(first.camera_name)}"
         from PIL import Image, ImageDraw
 
         image = Image.fromarray(overlay)
@@ -632,16 +648,7 @@ class RunRecorder:
             draw.text((box[0] + 2, text_y), text, fill=color)
         if image.width > 960:
             image.thumbnail((960, 960 * image.height // image.width))
-        image.save(directory / f"{stem}.png", optimize=True)
-        atomic_json(
-            directory / f"{stem}.json",
-            {
-                "camera_name": first.camera_name,
-                "camera_frame": first.frame,
-                "image_shape": list(first.mask.shape),
-                "candidates": records,
-            },
-        )
+        return image, records
 
     def finalize(
         self,

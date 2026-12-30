@@ -7,23 +7,21 @@ description: "For a natural-language PyRobot G1-swap simulation goal (双罐仿�
 
 ## PyRobot simulation from a natural-language goal
 
-In the configured PyRobot simulation environment, act as the coordinator. Use
-`.venv-pyrobot/bin/python -IB` for all scripts. List the public catalog with
-`-m cap_harness.pyrobot.tasks` and match the requested outcomes semantically.
-Resolve only unambiguous supported goals. Explain unsupported goals or conflicting
-constraints before starting. Never substitute a similar score or a live device.
+For one registered simulation goal, run the standard coordinator from the ASPIRE root:
+`.venv-pyrobot/bin/cap-harness pyrobot-fix "$goal"`. Preserve the original language.
+The launcher resolves the catalog task, supplies the public contract, starts a fresh
+tool-only author, and schedules independent evaluation. Do not supply private examples,
+replace an unsupported goal or connect to a device. Report mismatches and misses.
+See `docs/pyrobot-p9.md` for prerequisites, resuming, and the optional reviewed
+proposal verifier. Keep the shared skills frozen during comparisons.
 
-Export just the selected keys with the same module followed by the keys to a temporary
-JSON file. Pass it to `scripts/init_run.py --tasks` in this skill. Save the original request
-and mapping in RUN_ROOT/curriculum.md. Follow the normal pipeline below using
-`--benchmark pyrobot-sim --suite g1_swap`, saved initialization and the PyRobot cap-harness.
-Skip the tabletop Setup and other providers. Use scripts/dispatch.py worker and verify
-from this skill (not the raw templates). The dispatched version budget and full development
-sweeps take precedence over first-seed debugging in the generic coordinator guide.
-Use fresh workers without conversation
-history, one dispatch file per task, no extra hints. Freeze before validation. Only independently
-replicated prose may enter skills/pyrobot.md for subsequent tasks. Report misses as well as
-passes. Never transfer a solution or tune on validation.
+For a custom multi-task campaign, export the selected task keys using
+`.venv-pyrobot/bin/python -IB -m cap_harness.pyrobot.tasks`. Pass the JSON to this
+skill's `scripts/init_run.py --tasks` and retain the goals and mappings in
+`RUN_ROOT/curriculum.md`. Use the normal pipeline below with `pyrobot-sim`, `g1_swap`,
+saved initialization and the PyRobot cap-harness. Skip tabletop Setup and follow
+the PyRobot profile from `scripts/dispatch.py`. Use a fresh author per task with
+the dispatched full development sweeps. Freeze before independent evaluation.
 
 ## Other benchmarks
 

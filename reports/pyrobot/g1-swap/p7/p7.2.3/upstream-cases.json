@@ -1,0 +1,598 @@
+{
+ "purpose": "Offline IK regression data only. Not a motion plan. No collision or path guarantees.",
+ "service": {
+  "api_version": 1,
+  "robot_id": "agibot_g1",
+  "backend": "simple",
+  "base_frame": "base_link",
+  "tcp_links": {
+   "left": "Link_hand_l",
+   "right": "Link_hand_r"
+  },
+  "operations": [
+   "ik",
+   "fk",
+   "dual-ik",
+   "dual-fk"
+  ],
+  "collision_check": false,
+  "tolerance": {
+   "position_m": 0.005,
+   "orientation_deg": 2.0
+  },
+  "model_fingerprint": "d18833c66ffe9932912950f400982f98f0647aa09c500abf800dd6f048a56771"
+ },
+ "revisions": {
+  "pyrobotool_backend": "9359b6d2b297cd710770df74d530644b431cc712",
+  "rosbridge": "301c88093b196697aef2152d8f1c8cd3ac494385"
+ },
+ "config": {
+  "iterations": 100,
+  "damping": 0.0002,
+  "rot_weight": 0.4
+ },
+ "order": [
+  "left_arm_joint1",
+  "left_arm_joint2",
+  "left_arm_joint3",
+  "left_arm_joint4",
+  "left_arm_joint5",
+  "left_arm_joint6",
+  "left_arm_joint7"
+ ],
+ "cases": [
+  {
+   "id": "A3r1-v00:51:1",
+   "request": {
+    "side": "left",
+    "joints": {
+     "left_arm_joint1": -1.454669527263398e-19,
+     "left_arm_joint2": 1.1413437364084589,
+     "left_arm_joint3": -8.769336887677201e-20,
+     "left_arm_joint4": -0.95,
+     "left_arm_joint5": 4.958955038479142e-19,
+     "left_arm_joint6": -2.824369706736546e-19,
+     "left_arm_joint7": -1.1874165592515778e-19,
+     "right_arm_joint1": -1.3890648860032855e-18,
+     "right_arm_joint2": -1.12,
+     "right_arm_joint3": -4.8296972111502055e-19,
+     "right_arm_joint4": 0.95,
+     "right_arm_joint5": -4.2332849933398665e-19,
+     "right_arm_joint6": -5.707384182197383e-20,
+     "right_arm_joint7": -2.839338936772462e-20,
+     "joint_body_pitch": 6.028548082785348e-18,
+     "joint_lift_body": 1.3111129015270302e-16,
+     "joint_head_yaw": -3.1497094159832415e-23,
+     "joint_head_pitch": 0.52
+    },
+    "target": {
+     "xyz": [
+      0.6241795495614607,
+      -0.09767803450842877,
+      0.5382967459568604
+     ],
+     "quat": [
+      0.5,
+      0.5,
+      0.5,
+      0.5
+     ]
+    }
+   },
+   "expected": {
+    "passed": false,
+    "mm": 665.8867416192907,
+    "deg": 90.46139306414727,
+    "returns_seed": true
+   },
+   "geometry": {
+    "tcp_mm": 593.0596888698435,
+    "wrist_mm": 454.16026144232075,
+    "bound": "open"
+   },
+   "same_origin_step_test": {
+    "independent": "1",
+    "mm": "1.781633226462673",
+    "deg": "0.18567297186819723",
+    "orig_iterations": "1",
+    "iterations": "100"
+   },
+   "first_iteration_data": {
+    "id": "A3r1-v00:51:1",
+    "reached_iteration": "1",
+    "n_scales": "4",
+    "initial_loss": "0.9177404302405044",
+    "first_step_max_rad": "3.5397193784032",
+    "alt_norm_ratio": "0.8842733666921195",
+    "alt_scale": "0.25",
+    "alt_ok": "0",
+    "clip": "4,6",
+    "actual_1.0": "1.3527111822070237",
+    "fixed_origin_1.0": "1.3527111822070237",
+    "actual_0.5": "1.4858848113152798",
+    "fixed_origin_0.5": "1.0670147109870003",
+    "actual_0.25": "1.5562813539112963",
+    "fixed_origin_0.25": "0.8842733666921195",
+    "actual_0.125": "1.5923516723153168",
+    "fixed_origin_0.125": "0.8725390253224891"
+   },
+   "alternate_init_only": {
+    "attempt": 2,
+    "joints": {
+     "left_arm_joint1": -0.39744322202045446,
+     "left_arm_joint2": -0.5870197353572828,
+     "left_arm_joint3": 2.042091446916428,
+     "left_arm_joint4": -1.4566490213785384,
+     "left_arm_joint5": -2.9825468503161905,
+     "left_arm_joint6": 0.7578897681766688,
+     "left_arm_joint7": -1.3756559660729528,
+     "right_arm_joint1": -1.3890648860032855e-18,
+     "right_arm_joint2": -1.12,
+     "right_arm_joint3": -4.8296972111502055e-19,
+     "right_arm_joint4": 0.95,
+     "right_arm_joint5": -4.2332849933398665e-19,
+     "right_arm_joint6": -5.707384182197383e-20,
+     "right_arm_joint7": -2.839338936772462e-20,
+     "joint_body_pitch": 6.028548082785348e-18,
+     "joint_lift_body": 1.3111129015270302e-16,
+     "joint_head_yaw": -3.1497094159832415e-23,
+     "joint_head_pitch": 0.52
+    },
+    "passed": true,
+    "mm": 0.029377285854397046,
+    "deg": 0.00956488084180469
+   }
+  },
+  {
+   "id": "D2r1-v01:51:1",
+   "request": {
+    "side": "left",
+    "joints": {
+     "left_arm_joint1": -1.454669527263398e-19,
+     "left_arm_joint2": 1.1413437364084589,
+     "left_arm_joint3": -8.769336887677201e-20,
+     "left_arm_joint4": -0.95,
+     "left_arm_joint5": 4.958955038479142e-19,
+     "left_arm_joint6": -2.824369706736546e-19,
+     "left_arm_joint7": -1.1874165592515778e-19,
+     "right_arm_joint1": -1.3890648860032855e-18,
+     "right_arm_joint2": -1.12,
+     "right_arm_joint3": -4.8296972111502055e-19,
+     "right_arm_joint4": 0.95,
+     "right_arm_joint5": -4.2332849933398665e-19,
+     "right_arm_joint6": -5.707384182197383e-20,
+     "right_arm_joint7": -2.839338936772462e-20,
+     "joint_body_pitch": 6.028548082785348e-18,
+     "joint_lift_body": 1.3111129015270302e-16,
+     "joint_head_yaw": -3.1497094159832415e-23,
+     "joint_head_pitch": 0.52
+    },
+    "target": {
+     "xyz": [
+      0.7242667592302042,
+      0.15853511887319574,
+      0.5234533185145323
+     ],
+     "quat": [
+      0.5,
+      -0.5,
+      0.5,
+      0.5
+     ]
+    }
+   },
+   "expected": {
+    "passed": false,
+    "mm": 524.9796567437196,
+    "deg": 110.01145020148108,
+    "returns_seed": true
+   },
+   "geometry": {
+    "tcp_mm": 609.607691181391,
+    "wrist_mm": 620.7238235021396,
+    "bound": "wrist_far"
+   },
+   "same_origin_step_test": {
+    "independent": "0",
+    "mm": "92.63341720783285",
+    "deg": "8.522768687051368",
+    "orig_iterations": "1",
+    "iterations": "10"
+   },
+   "first_iteration_data": {
+    "id": "D2r1-v01:51:1",
+    "reached_iteration": "1",
+    "n_scales": "4",
+    "initial_loss": "0.9303041149307477",
+    "first_step_max_rad": "2.622833672099733",
+    "alt_norm_ratio": "0.8370832444710421",
+    "alt_scale": "0.25",
+    "alt_ok": "0",
+    "clip": "4",
+    "actual_1.0": "1.5351135835712493",
+    "fixed_origin_1.0": "1.5351135835712497",
+    "actual_0.5": "1.2649697783848457",
+    "fixed_origin_0.5": "1.1026424817450842",
+    "actual_0.25": "1.269695976520082",
+    "fixed_origin_0.25": "0.8370832444710421",
+    "actual_0.125": "1.3000741171547163",
+    "fixed_origin_0.125": "0.8890895493629242"
+   }
+  },
+  {
+   "id": "D2r1-v02:51:1",
+   "request": {
+    "side": "left",
+    "joints": {
+     "left_arm_joint1": -1.454669527263398e-19,
+     "left_arm_joint2": 1.1413437364084589,
+     "left_arm_joint3": -8.769336887677201e-20,
+     "left_arm_joint4": -0.95,
+     "left_arm_joint5": 4.958955038479142e-19,
+     "left_arm_joint6": -2.824369706736546e-19,
+     "left_arm_joint7": -1.1874165592515778e-19,
+     "right_arm_joint1": -1.3890648860032855e-18,
+     "right_arm_joint2": -1.12,
+     "right_arm_joint3": -4.8296972111502055e-19,
+     "right_arm_joint4": 0.95,
+     "right_arm_joint5": -4.2332849933398665e-19,
+     "right_arm_joint6": -5.707384182197383e-20,
+     "right_arm_joint7": -2.839338936772462e-20,
+     "joint_body_pitch": 6.028548082785348e-18,
+     "joint_lift_body": 1.3111129015270302e-16,
+     "joint_head_yaw": -3.1497094159832415e-23,
+     "joint_head_pitch": 0.52
+    },
+    "target": {
+     "xyz": [
+      0.5722667592302042,
+      0.10653511887319575,
+      0.5234533185145323
+     ],
+     "quat": [
+      0.70710678,
+      0.0,
+      0.70710678,
+      0.0
+     ]
+    }
+   },
+   "expected": {
+    "passed": false,
+    "mm": 492.64870109194106,
+    "deg": 35.96347390791952,
+    "returns_seed": true
+   },
+   "geometry": {
+    "tcp_mm": 471.7221787196831,
+    "wrist_mm": 309.5223412236826,
+    "bound": "wrist_near"
+   },
+   "same_origin_step_test": {
+    "independent": "0",
+    "mm": "437.05858697797356",
+    "deg": "37.49999435651941",
+    "orig_iterations": "1",
+    "iterations": "2"
+   },
+   "first_iteration_data": {
+    "id": "D2r1-v02:51:1",
+    "reached_iteration": "1",
+    "n_scales": "4",
+    "initial_loss": "0.5529376988276847",
+    "first_step_max_rad": "2.778088352787043",
+    "alt_norm_ratio": "0.9213866916948101",
+    "alt_scale": "0.25",
+    "alt_ok": "0",
+    "clip": "4",
+    "actual_1.0": "2.294413459522892",
+    "fixed_origin_1.0": "2.294413459522892",
+    "actual_0.5": "2.7055610896504385",
+    "fixed_origin_0.5": "1.3699667982599018",
+    "actual_0.25": "2.5607460159195776",
+    "fixed_origin_0.25": "0.9213866916948101",
+    "actual_0.125": "2.489599085176903",
+    "fixed_origin_0.125": "0.8804012248785337"
+   }
+  },
+  {
+   "id": "D2r1-v03:51:2",
+   "request": {
+    "side": "left",
+    "joints": {
+     "left_arm_joint1": 0.03329940929787075,
+     "left_arm_joint2": 1.2008868560032206,
+     "left_arm_joint3": -0.04177522180261227,
+     "left_arm_joint4": -1.3291007081380677,
+     "left_arm_joint5": 0.0287828696728419,
+     "left_arm_joint6": -0.34699508625147224,
+     "left_arm_joint7": 0.03774325583659293,
+     "right_arm_joint1": -1.3890648860032855e-18,
+     "right_arm_joint2": -1.12,
+     "right_arm_joint3": -4.8296972111502055e-19,
+     "right_arm_joint4": 0.95,
+     "right_arm_joint5": -4.2332849933398665e-19,
+     "right_arm_joint6": -5.707384182197383e-20,
+     "right_arm_joint7": -2.839338936772462e-20,
+     "joint_body_pitch": 6.028548082785348e-18,
+     "joint_lift_body": 1.3111129015270302e-16,
+     "joint_head_yaw": -3.1497094159832415e-23,
+     "joint_head_pitch": 0.52
+    },
+    "target": {
+     "xyz": [
+      0.4784623167269417,
+      0.34944411917924095,
+      0.2762888962114961
+     ],
+     "quat": [
+      0.86448763782249,
+      0.13076086046552257,
+      0.4806468390363842,
+      -0.06738944684993056
+     ]
+    }
+   },
+   "expected": {
+    "passed": false,
+    "mm": 67.0820393249937,
+    "deg": 0.0,
+    "returns_seed": true
+   },
+   "geometry": {
+    "tcp_mm": 531.2372056106117,
+    "wrist_mm": 358.65292043700885,
+    "bound": "wrist_near"
+   },
+   "same_origin_step_test": {
+    "independent": "0",
+    "mm": "35.74401470743961",
+    "deg": "0.2714485501972824",
+    "orig_iterations": "1",
+    "iterations": "2"
+   },
+   "first_iteration_data": {
+    "id": "D2r1-v03:51:2",
+    "reached_iteration": "1",
+    "n_scales": "4",
+    "initial_loss": "0.0670820393249937",
+    "first_step_max_rad": "0.3164327216971581",
+    "alt_norm_ratio": "0.5335886621258422",
+    "alt_scale": "0.5",
+    "alt_ok": "0",
+    "clip": "4",
+    "actual_1.0": "1.2898294616585828",
+    "fixed_origin_1.0": "1.289829461658577",
+    "actual_0.5": "2.2443922202441393",
+    "fixed_origin_0.5": "0.5335886621258422",
+    "actual_0.25": "2.73262514478489",
+    "fixed_origin_0.25": "0.7541184043876709",
+    "actual_0.125": "2.977752797412409",
+    "fixed_origin_0.125": "0.8765479049744265"
+   }
+  },
+  {
+   "id": "transfer:51:1",
+   "request": {
+    "side": "left",
+    "joints": {
+     "left_arm_joint1": -1.454669527263398e-19,
+     "left_arm_joint2": 1.1413437364084589,
+     "left_arm_joint3": -8.769336887677201e-20,
+     "left_arm_joint4": -0.95,
+     "left_arm_joint5": 4.958955038479142e-19,
+     "left_arm_joint6": -2.824369706736546e-19,
+     "left_arm_joint7": -1.1874165592515778e-19,
+     "right_arm_joint1": -1.3890648860032855e-18,
+     "right_arm_joint2": -1.12,
+     "right_arm_joint3": -4.8296972111502055e-19,
+     "right_arm_joint4": 0.95,
+     "right_arm_joint5": -4.2332849933398665e-19,
+     "right_arm_joint6": -5.707384182197383e-20,
+     "right_arm_joint7": -2.839338936772462e-20,
+     "joint_body_pitch": 6.028548082785348e-18,
+     "joint_lift_body": 1.3111129015270302e-16,
+     "joint_head_yaw": -3.1497094159832415e-23,
+     "joint_head_pitch": 0.52
+    },
+    "target": {
+     "xyz": [
+      0.5255226957,
+      0.3857737206,
+      0.37
+     ],
+     "quat": [
+      0.6930117232058354,
+      -0.1404804310189812,
+      0.6930117232058354,
+      0.1404804310189812
+     ]
+    }
+   },
+   "expected": {
+    "passed": true,
+    "mm": 0.009376171629584089,
+    "deg": 0.0007319424922420972,
+    "returns_seed": false
+   },
+   "geometry": {
+    "tcp_mm": 516.3350602196501,
+    "wrist_mm": 438.8453923797727,
+    "bound": "open"
+   },
+   "same_origin_step_test": {
+    "independent": "1",
+    "mm": "0.009376171629584089",
+    "deg": "0.0007319424922420972",
+    "orig_iterations": "6",
+    "iterations": "6"
+   }
+  },
+  {
+   "id": "swap-extra:25:22",
+   "request": {
+    "side": "left",
+    "joints": {
+     "left_arm_joint1": -0.6524655472794659,
+     "left_arm_joint2": 1.0752619646784438,
+     "left_arm_joint3": 0.8166856919799554,
+     "left_arm_joint4": -1.1905392095957157,
+     "left_arm_joint5": 0.24879401807736776,
+     "left_arm_joint6": 0.24951437326382458,
+     "left_arm_joint7": -0.4967074284869794,
+     "right_arm_joint1": -1.3890648860032855e-18,
+     "right_arm_joint2": -1.12,
+     "right_arm_joint3": -4.8296972111502055e-19,
+     "right_arm_joint4": 0.95,
+     "right_arm_joint5": -4.2332849933398665e-19,
+     "right_arm_joint6": -5.707384182197383e-20,
+     "right_arm_joint7": -2.839338936772462e-20,
+     "joint_body_pitch": 6.028548082785348e-18,
+     "joint_lift_body": 1.3111129015270302e-16,
+     "joint_head_yaw": -3.1497094159832415e-23,
+     "joint_head_pitch": 0.52
+    },
+    "target": {
+     "xyz": [
+      0.615112161776423,
+      0.16395947290200313,
+      0.5067802495091129
+     ],
+     "quat": [
+      0.670090254844274,
+      -0.22578540777192854,
+      0.670090254844274,
+      0.22578540777192854
+     ]
+    }
+   },
+   "expected": {
+    "passed": false,
+    "mm": 5.2554383659301225,
+    "deg": 0.7937963532143374,
+    "returns_seed": false
+   },
+   "geometry": {
+    "tcp_mm": 508.0315842022196,
+    "wrist_mm": 375.8901595075508,
+    "bound": "open"
+   },
+   "same_origin_step_test": {
+    "independent": "0",
+    "mm": "5.2554383659301225",
+    "deg": "0.7937963532143374",
+    "orig_iterations": "100",
+    "iterations": "100"
+   },
+   "alternate_init_only": {
+    "attempt": 2,
+    "joints": {
+     "left_arm_joint1": -0.39744322202045446,
+     "left_arm_joint2": -0.5870197353572828,
+     "left_arm_joint3": 2.042091446916428,
+     "left_arm_joint4": -1.4566490213785384,
+     "left_arm_joint5": -2.9825468503161905,
+     "left_arm_joint6": 0.7578897681766688,
+     "left_arm_joint7": -1.3756559660729528,
+     "right_arm_joint1": -1.3890648860032855e-18,
+     "right_arm_joint2": -1.12,
+     "right_arm_joint3": -4.8296972111502055e-19,
+     "right_arm_joint4": 0.95,
+     "right_arm_joint5": -4.2332849933398665e-19,
+     "right_arm_joint6": -5.707384182197383e-20,
+     "right_arm_joint7": -2.839338936772462e-20,
+     "joint_body_pitch": 6.028548082785348e-18,
+     "joint_lift_body": 1.3111129015270302e-16,
+     "joint_head_yaw": -3.1497094159832415e-23,
+     "joint_head_pitch": 0.52
+    },
+    "passed": true,
+    "mm": 3.679583441983998,
+    "deg": 0.794376526303646
+   }
+  },
+  {
+   "id": "swap-extra:38:32",
+   "request": {
+    "side": "left",
+    "joints": {
+     "left_arm_joint1": -0.6911730500390603,
+     "left_arm_joint2": 1.5921831540461506,
+     "left_arm_joint3": 0.4156187932369634,
+     "left_arm_joint4": -0.8977383977964193,
+     "left_arm_joint5": 1.2777675531702666,
+     "left_arm_joint6": 0.37520286802686653,
+     "left_arm_joint7": -0.9953262839954773,
+     "right_arm_joint1": -1.3890648860032855e-18,
+     "right_arm_joint2": -1.12,
+     "right_arm_joint3": -4.8296972111502055e-19,
+     "right_arm_joint4": 0.95,
+     "right_arm_joint5": -4.2332849933398665e-19,
+     "right_arm_joint6": -5.707384182197383e-20,
+     "right_arm_joint7": -2.839338936772462e-20,
+     "joint_body_pitch": 6.028548082785348e-18,
+     "joint_lift_body": 1.3111129015270302e-16,
+     "joint_head_yaw": -3.1497094159832415e-23,
+     "joint_head_pitch": 0.52
+    },
+    "target": {
+     "xyz": [
+      0.6487350134698536,
+      0.021753835828760885,
+      0.5067860386780436
+     ],
+     "quat": [
+      0.6630161905999182,
+      -0.24578350433333188,
+      0.6630161905999182,
+      0.24578350433333188
+     ]
+    }
+   },
+   "expected": {
+    "passed": false,
+    "mm": 16.868590631806924,
+    "deg": 1.8202111758320567,
+    "returns_seed": false
+   },
+   "geometry": {
+    "tcp_mm": 570.3966484692693,
+    "wrist_mm": 414.34779854938836,
+    "bound": "open"
+   },
+   "same_origin_step_test": {
+    "independent": "1",
+    "mm": "0.007276999700787662",
+    "deg": "0.0009029567560550771",
+    "orig_iterations": "3",
+    "iterations": "7"
+   },
+   "alternate_init_only": {
+    "attempt": 2,
+    "joints": {
+     "left_arm_joint1": -0.39744322202045446,
+     "left_arm_joint2": -0.5870197353572828,
+     "left_arm_joint3": 2.042091446916428,
+     "left_arm_joint4": -1.4566490213785384,
+     "left_arm_joint5": -2.9825468503161905,
+     "left_arm_joint6": 0.7578897681766688,
+     "left_arm_joint7": -1.3756559660729528,
+     "right_arm_joint1": -1.3890648860032855e-18,
+     "right_arm_joint2": -1.12,
+     "right_arm_joint3": -4.8296972111502055e-19,
+     "right_arm_joint4": 0.95,
+     "right_arm_joint5": -4.2332849933398665e-19,
+     "right_arm_joint6": -5.707384182197383e-20,
+     "right_arm_joint7": -2.839338936772462e-20,
+     "joint_body_pitch": 6.028548082785348e-18,
+     "joint_lift_body": 1.3111129015270302e-16,
+     "joint_head_yaw": -3.1497094159832415e-23,
+     "joint_head_pitch": 0.52
+    },
+    "passed": true,
+    "mm": 0.0020650667690874937,
+    "deg": 0.0001156981426748795
+   }
+  }
+ ]
+}

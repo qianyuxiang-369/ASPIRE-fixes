@@ -1,0 +1,7 @@
+study,label,task,group,versions,inspected_trials,observe,probe,submit,inspect_trial,check_path,finish,error,image_blocks,mcp_text_chars,submitted_trials,rejected_ik,final_errors_m,events,disturbance,self_contact,checks,terminal
+11,N2r1,transfer,N,8,1,2,2,8,1,0,1,0,6,113592,120,0,120,52,2,0,96,70
+11,N2r2,transfer,N,8,3,4,2,8,3,0,1,0,12,186405,120,0,120,58,0,0,62,62
+11,N2r3,transfer,N,3,2,2,1,3,2,0,1,0,6,71734,45,0,45,32,0,0,13,13
+11,P2r1,transfer,P,8,3,1,2,8,3,0,1,0,3,122923,120,0,120,81,2,0,39,39
+11,P2r2,transfer,P,8,4,3,3,8,4,0,1,0,9,185418,120,0,120,82,9,0,38,38
+11,P2r3,transfer,P,8,3,3,2,8,3,0,1,1,9,163935,120,0,120,63,5,0,57,57

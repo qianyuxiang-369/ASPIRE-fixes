@@ -61,6 +61,7 @@ class RunRecorder:
         value: dict[str, Any],
         frames: dict[str, Any],
         elapsed_s: float,
+        activity: list[dict] | None = None,
     ) -> None:
         with self._lock:
             self._seq += 1
@@ -102,6 +103,20 @@ class RunRecorder:
             "policy_file": policy_file,
             "image_files": image_files,
         }
+        if activity:
+            for call in activity:
+                if masks := call.pop("_masks", None):
+                    try:
+                        from cap_harness.artifacts import RunRecorder as EpisodeRecorder
+
+                        image, candidates = EpisodeRecorder.render_masks(*masks)
+                        directory = self.root / "overlays"
+                        directory.mkdir(exist_ok=True)
+                        image.save(directory / f"{seq:04d}_{call['index']}.jpg", quality=85)
+                        call["overlay"] = candidates
+                    except Exception as exc:
+                        call["overlay_error"] = type(exc).__name__
+            entry["activity"] = activity
         line = json.dumps(entry, ensure_ascii=False, default=str) + "\n"
         with self._lock, self.events_path.open("a", encoding="utf-8") as handle:
             handle.write(line)

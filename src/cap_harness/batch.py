@@ -327,6 +327,11 @@ def run_seeds(
         raise ValueError("no seeds requested")
     if not program_path.is_file():
         raise ValueError(f"program does not exist: {program_path}")
+    if benchmark == "pyrobot-sim" and runner == DEFAULT_RUNNER:
+        from cap_harness.pyrobot.extensions import features
+        from cap_harness.pyrobot.sdk_policy import validate_standalone
+
+        validate_standalone(program_path.read_text(encoding="utf-8"), **features())
 
     logs = log_dir if log_dir is not None else output_root / "logs"
     logs.mkdir(parents=True, exist_ok=True)

@@ -19,7 +19,9 @@ from .serve import application
 PORT = int(os.getenv("G1_SOLVER_PORT", "18093"))
 
 
-def test_device(tmp_path):
+def test_device(tmp_path, monkeypatch):
+    monkeypatch.delenv("ASPIRE_PYROBOT_TRAJECTORY", raising=False)
+
     def check(url):
         with Robot(url) as client:
             caps = checked(client.get_capabilities())
@@ -81,6 +83,61 @@ def test_device(tmp_path):
     asyncio.run(test())
 
 
+def test_joint_stream(tmp_path, monkeypatch):
+    from .scenes import Scene
+
+    monkeypatch.setenv("ASPIRE_PYROBOT_TRAJECTORY", "1")
+    sim = Scene()
+    history = []
+    sim.on_step = lambda obj: history.append(obj.data.qpos[: obj.robot_size].copy())
+
+    def check(url):
+        with Robot(url) as client:
+            assert "move_joint_trajectory" in checked(client.get_capabilities()).supported_apis
+            a, b = checked(client.get_state("dual"))
+            q, right = a.joint_positions, b.joint_positions
+            goal = q.copy()
+            goal[-1] += 0.05
+            for side, row in [("right", right), ("left", q[:3] + [0.3] + q[4:])]:
+                event = dict(after_waypoint=0, arm=side, action="close", duration_s=0.2)
+                rejected = client.move_joint_trajectory([row], [0.2], side, hand_events=[event])
+                assert not rejected.success and not history
+            events = [
+                dict(after_waypoint=i, arm="left", action=action, duration_s=0.2)
+                for i, action in enumerate(("close", "open"))
+            ]
+            checked(client.move_joint_trajectory([goal, q], [0.2, 0.2], "left", hand_events=events))
+            idx = [sim.model.joint(n).qposadr[0] for n in sim.groups["left"]["joints"]]
+            n = round(0.2 / sim.model.opt.timestep)
+            assert len(history) == 4 * n
+            np.testing.assert_allclose(
+                history[n // 2 - 1][idx], np.mean([q, goal], axis=0), atol=1e-10
+            )
+            np.testing.assert_allclose(history[2 * n - 1][idx], goal)
+            assert np.min(history[2 * n - 1][sim.fingers]) > 0
+            end, other = checked(client.get_state("dual"))
+            assert end.opening_ratio == 1 and other.joint_positions == right
+            np.testing.assert_allclose(end.joint_positions, q, atol=1e-10)
+            with ThreadPoolExecutor(1) as pool:
+                pending = pool.submit(
+                    client.move_joint_trajectory, [goal, q], [30.0, 0.2], "left", hand_events=events
+                )
+                deadline = time.monotonic() + 5
+                while len(history) == 4 * n:
+                    assert time.monotonic() < deadline
+                checked(client.stop())
+                assert pending.result(timeout=5).error.code == "CANCELLED"
+                assert (
+                    sim.active is None and np.max(np.asarray(history[4 * n :])[:, sim.fingers]) == 0
+                )
+
+    async def test():
+        async with TestServer(application(tmp_path, PORT, sim)) as server:
+            await asyncio.to_thread(check, str(server.make_url("")).rstrip("/"))
+
+    asyncio.run(test())
+
+
 @pytest.mark.parametrize("task", ["lift", "transfer", "swap"])
 def test_policy(tmp_path, task):
     def execute(url):
@@ -133,6 +190,31 @@ def test_seed_rebuilds_same_physics_and_keeps_destination_on_cabinet():
         first.model.geom("red_contact").friction[0],
         base.model.geom("red_contact").friction[0] * first.condition["friction_scale"],
     )
+
+
+def test_layout_changes_centers_but_not_support_physics_or_transfer_target():
+    from .evaluate_swap import Evaluation
+    from .scenes import NAMES, Scene
+
+    def xy(scene):
+        return np.array([scene.model.body(n).pos[:2] for n in NAMES])
+
+    base, across, reverse = [Scene(seed=65, layout_yaw_deg=v) for v in (0, 90, 180)]
+    np.testing.assert_allclose(xy(reverse), xy(base)[::-1], atol=1e-12)
+    diff = np.diff(xy(base), axis=0)[0]
+    np.testing.assert_allclose(np.diff(xy(across), axis=0)[0], [-diff[1], diff[0]])
+    for trial in (across, reverse):
+        np.testing.assert_array_equal(trial.model.body_mass, base.model.body_mass)
+        np.testing.assert_array_equal(trial.model.geom_friction, base.model.geom_friction)
+        np.testing.assert_allclose(trial.data.geom("top").xpos, base.data.geom("top").xpos)
+        np.testing.assert_allclose(
+            Evaluation(trial, "transfer").goal["red"], Evaluation(base, "transfer").goal["red"]
+        )
+        check = Evaluation(trial, "swap")
+        np.testing.assert_array_equal(check.goal["red"], trial.model.body("black").pos)
+        np.testing.assert_allclose(check.goal["red"], trial.data.body("black").xpos, atol=2e-4)
+        check.observe(trial)
+        assert check.support == set(NAMES)
 
 
 def test_motion_budget_excludes_evaluation():

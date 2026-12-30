@@ -11,17 +11,18 @@ from aiohttp.test_utils import TestServer
 import numpy as np
 from pyrobot_sdk import Robot
 
-from .scenes import NAMES, Scene
-from .sdk_example import prepare, run
+from .scenes import GOAL_TOLERANCE_M, NAMES, Scene
 from .serve import application
+from .tool import HAND
 
 TASKS = ("lift", "transfer", "swap")
 
 
 class Evaluation:
-    def __init__(self, robot, task, record=None):
+    def __init__(self, robot, task, record=None, events=None):
         m = robot.model
         self.record = record
+        self.events = events
         self.task = task
         self.start = {n: m.body(n).pos.copy() for n in NAMES}
         self.goal = dict(self.start)
@@ -46,6 +47,7 @@ class Evaluation:
         self.support.clear()
         self.touching = False
         contacts = {n: set() for n in NAMES}
+        links = {n: set() for n in NAMES} if self.events is not None else None
         for c in d.contact:
             a, b = c.geom
             if b in self.cans:
@@ -53,12 +55,14 @@ class Evaluation:
             if a not in self.cans or c.efc_address < 0 or d.efc_force[c.efc_address] <= 0:
                 continue
             name = self.cans[a]
+            if links is not None and robot.model.geom_contype[b] == 2:
+                links[name].add(self.body_names[b])
             if b == self.top:
                 self.support.add(name)
             elif self.body_names[b].startswith(("thumb", "finger")):
                 self.touching = True
                 contacts[name].add(self.body_names[b] == "thumb")
-            elif self.body_names[b] == "Link_hand_l":
+            elif self.body_names[b] == HAND["link"]:
                 self.touching = True
         for n in NAMES:
             body = d.body(n)
@@ -67,12 +71,23 @@ class Evaluation:
                 self.raised.discard(n)
             if len(contacts[n]) == 2 and n not in self.support:
                 self.height[n] = max(self.height[n], dz)
-                palm = d.body("Link_hand_l")
-                center = palm.xpos + palm.xmat.reshape(3, 3) @ [0, 0.05, 0.102]
+                palm = d.body(HAND["link"])
+                center = palm.xpos + palm.xmat.reshape(3, 3) @ HAND["palm_center_m"]
                 self.max_slip = max(self.max_slip, math.dist(center, body.xpos))
                 if dz >= 0.12 and n not in self.raised:
                     self.lifts.append(n)
                     self.raised.add(n)
+            if self.events is not None:
+                self.events.observe(
+                    robot,
+                    n,
+                    self.goal[n],
+                    tolerance=GOAL_TOLERANCE_M,
+                    supported=n in self.support,
+                    links=links[n],
+                    opposed=len(contacts[n]) == 2,
+                    raised=n in self.raised,
+                )
 
         if self.record is not None:
             self.record(robot)
@@ -90,7 +105,7 @@ class Evaluation:
                 body = d.body(n)
                 if (
                     n not in self.support
-                    or e > 0.01
+                    or e > GOAL_TOLERANCE_M
                     or body.xmat[8] < math.cos(math.radians(5))
                     or np.linalg.norm(body.cvel) > 0.03
                 ):
@@ -109,7 +124,9 @@ class Evaluation:
         )
 
 
-async def episode(directory, solver_port, task, execute, *, robot=None, record=None, ready=False):
+async def episode(
+    directory, solver_port, task, execute, *, robot=None, record=None, ready=False, events=None
+):
     """A fresh local server for one trial. Only its URL is given to the client."""
     if robot is None:
         robot = Scene()
@@ -118,13 +135,14 @@ async def episode(directory, solver_port, task, execute, *, robot=None, record=N
     async with TestServer(app, host="127.0.0.1") as server:
         url = str(server.make_url("")).rstrip("/")
         if ready:
+            from .sdk_example import prepare
 
             def setup():
                 with Robot(url) as client:
                     prepare(client)
 
             await asyncio.to_thread(setup)
-        score = Evaluation(robot, task, record)
+        score = Evaluation(robot, task, record, events)
         robot.on_step = score.observe
         if record is not None:
             record(robot)
@@ -133,6 +151,8 @@ async def episode(directory, solver_port, task, execute, *, robot=None, record=N
 
 
 if __name__ == "__main__":
+    from .sdk_example import run
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--task", choices=TASKS, default="swap")
     parser.add_argument("--solver-port", type=int, default=18093)

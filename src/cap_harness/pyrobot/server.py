@@ -12,6 +12,7 @@ from pathlib import Path
 import socket
 import sys
 import time
+import traceback
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -22,6 +23,7 @@ from cap_harness.agent.mcp import CapMcpBridge, _object_schema, bridge_transport
 
 from . import sdk_policy
 from .arrays import CHUNK_BYTES, ArrayStore
+from .extensions import descriptions, features, provider_revisions
 from .native import (
     CONSTRUCTORS,
     RECORD_FIELDS,
@@ -33,6 +35,61 @@ from .native import (
     policy_signature,
 )
 from .recorder import RunRecorder
+
+
+def policy_contract(methods, *, presentation="mcp"):
+    """One public API description for live sessions and offline authors."""
+    contract = {
+        "entry": "cap_run_program(code=...). Check each Result.success before "
+        "dependent calls. Outer ok requires all SDK calls to succeed, even for "
+        "handled errors. A preview_error only affects the JPEG. "
+        "Preserve errors and stop on invalid sessions. Check "
+        "nullable fields in record_types even after success. Missing depth means "
+        "no ratio (None), not 0. Assign result on every path. A top-level default is valid.",
+        "syntax": "Use constructors by bare name, without a module prefix. "
+        "Assign to variables only. Build new lists/dicts with literals. "
+        "Arrays support .T and .astype(dtype, *, copy=True) for numbers and booleans. "
+        "No item/field writes, .append(), .tolist(), other methods, imports or "
+        "comprehensions or generators. Use list(array_slice) or np.asarray(x, dtype=...) "
+        "and only listed functions, np.*, np.linalg.* and pyrobot.*. "
+        f"Use if/else and for i in range(...) ({sdk_policy.MAX_ITERATIONS} total iterations). "
+        "Use Python True/False/None. Preflight checks syntax, unbound names and "
+        "SDK, constructor and np.linalg signatures. "
+        "Runtime errors can follow successful actions. Check calls before recovery.",
+        "methods": {n: description(n) for n in sorted(methods)},
+        "constructors": [
+            n + policy_signature(inspect.signature(c)) for n, c in CONSTRUCTORS.items()
+        ],
+        "record_fields": RECORD_FIELDS,
+        "record_types": RECORD_TYPES,
+        "numpy": sorted(
+            list(sdk_policy.NUMPY)
+            + list(sdk_policy.NUMPY_CONSTANTS)
+            + [f"linalg.{k}" for k in sdk_policy.NUMPY_LINALG]
+        ),
+        "builtins": sorted(sdk_policy.BUILTINS) + ["range", *sdk_policy.LOADERS],
+        "arrays": "Return the complete Observation or its Result for reuse. "
+        "In a later policy pass that observation's MCP rgb.ref string to "
+        "obs = load_observation(ref). This returns the original Observation "
+        "directly, without a new capture. Use obs.intrinsics and obs.camera_pose "
+        "with obs.rgb and obs.depth. Never transcribe calibration numbers. "
+        "For individual arrays use load_array(ref). Only MCP replies have refs. "
+        "Check preview picks against original obs.rgb[v, u] before using obs.depth[v, u].",
+        "motion": "SDK uses native units and constraints (base_link, metres, radians, "
+        "seconds, XYZW quaternions). S6 opening_ratio is unitless. "
+        "observe_area moves the arm. Verify the target with measured feedback "
+        "before dependent actions or restoration. Missing feedback leaves it unverified. "
+        "After SDK failure only reads and stop remain available in this policy. "
+        "Return the error and reassess before any new motion.",
+    }
+    # Preserve the original inline signatures in the unguided control.
+    contract.update(
+        descriptions(
+            grouped=presentation == "directory",
+            signature=str if presentation == "inline" else policy_signature,
+        )
+    )
+    return contract
 
 
 class PyRobotBridge(CapMcpBridge):
@@ -47,6 +104,8 @@ class PyRobotBridge(CapMcpBridge):
                     "allow_motion": session.allow_motion,
                     "expected_model": session.expected_model,
                     "capabilities": session.capabilities_summary(),
+                    **features(),
+                    "provider_revisions": provider_revisions(),
                 },
             )
             if log_dir is not None
@@ -70,11 +129,10 @@ class PyRobotBridge(CapMcpBridge):
                 description=(
                     "Read the MCP tool get_capability_graph for sdk_policy syntax and signatures. "
                     "Run Python with pyrobot.* SDK calls, raw arrays, listed np functions, "
-                    "if/else and for i in range(...). No array methods or comprehensions. "
+                    "if/else and for i in range(...). Only .astype() as an array method. "
                     "Reuse a previous Observation via load_observation(rgb_ref). "
                     "Check Result.success and feedback before dependent actions. An SDK failure "
-                    "blocks further motion in this policy. End with result = ... at top level "
-                    "or in every final if/else branch."
+                    "blocks further motion in this policy. Assign result on every path."
                 ),
                 inputSchema=_object_schema(
                     {
@@ -127,6 +185,7 @@ class PyRobotBridge(CapMcpBridge):
             value, previews = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}, []
         else:
             previews = self._previews(frames, value)
+            activity = value.pop("_activity", None)
             if self.recorder is not None:
                 try:
                     self.recorder.record(
@@ -135,6 +194,7 @@ class PyRobotBridge(CapMcpBridge):
                         value=value,
                         frames=frames,
                         elapsed_s=time.monotonic() - started,
+                        activity=activity,
                     )
                 except Exception as exc:
                     msg = f"{type(exc).__name__}: {exc}"
@@ -161,7 +221,9 @@ class PyRobotBridge(CapMcpBridge):
         invocation = Invocation(self.session)
         try:
             if name == "cap_run_program":
-                result = sdk_policy.execute(args["code"], invocation, self.arrays)
+                result = sdk_policy.execute(
+                    args["code"], invocation, self.arrays, overlays=self.recorder is not None
+                )
             else:
                 method = name.removeprefix("cap_sdk__")
                 model = binding(method)[1]
@@ -179,8 +241,15 @@ class PyRobotBridge(CapMcpBridge):
                     "result": exported,
                 }
         except Exception as exc:
-            value = {"ok": False, "error": str(exc)}
+            error = str(exc)
+            for frame, line in traceback.walk_tb(exc.__traceback__):
+                if frame.f_code.co_filename == sdk_policy.POLICY_FILE:
+                    error = f"line {line}: {type(exc).__name__}: {exc}"
+                    break
+            value = {"ok": False, "error": error}
         value["calls"] = invocation.calls
+        if invocation.activity:
+            value["_activity"] = invocation.activity
         value["motion_locked"] = self.session.halted.is_set()
         for call in invocation.calls:
             if "error" in call:
@@ -193,49 +262,7 @@ class PyRobotBridge(CapMcpBridge):
                 "ok": True,
                 "capabilities": self.session.capabilities_summary(),
                 "tools": {s.name: s.description for s in self.tool_specs()},
-                "sdk_policy": {
-                    "entry": "cap_run_program(code=...). Check each Result.success before "
-                    "dependent calls. Outer ok requires all SDK calls to succeed, even for "
-                    "handled errors. A preview_error only affects the JPEG. "
-                    "Preserve errors and stop on invalid sessions. Check "
-                    "nullable fields in record_types even after success. Missing depth means "
-                    "no ratio (None), not 0. End with result = ... in the requested format "
-                    "at top level or in every final if/else branch.",
-                    "syntax": "Use constructors by bare name, without a module prefix. "
-                    "Assign to variables only. Build new lists/dicts with literals. "
-                    "No item/field writes, .append(), .tolist(), array methods, imports or "
-                    "comprehensions or generators. Use list(array_slice) or np.asarray(x, dtype=...) "
-                    "and only listed functions, np.*, np.linalg.* and pyrobot.*. "
-                    f"Use if/else and for i in range(...) ({sdk_policy.MAX_ITERATIONS} total iterations). "
-                    "Use Python True/False/None. Preflight checks syntax, unbound names and "
-                    "SDK, constructor and np.linalg signatures. "
-                    "Runtime errors can follow successful actions. Check calls before recovery.",
-                    "methods": {n: description(n) for n in sorted(self.session.available())},
-                    "constructors": [
-                        n + policy_signature(inspect.signature(c)) for n, c in CONSTRUCTORS.items()
-                    ],
-                    "record_fields": RECORD_FIELDS,
-                    "record_types": RECORD_TYPES,
-                    "numpy": sorted(
-                        list(sdk_policy.NUMPY)
-                        + list(sdk_policy.NUMPY_CONSTANTS)
-                        + [f"linalg.{k}" for k in sdk_policy.NUMPY_LINALG]
-                    ),
-                    "builtins": sorted(sdk_policy.BUILTINS) + ["range", *sdk_policy.LOADERS],
-                    "arrays": "Return the complete Observation or its Result for reuse. "
-                    "In a later policy pass that observation's MCP rgb.ref string to "
-                    "obs = load_observation(ref). This returns the original Observation "
-                    "directly, without a new capture. Use obs.intrinsics and obs.camera_pose "
-                    "with obs.rgb and obs.depth. Never transcribe calibration numbers. "
-                    "For individual arrays use load_array(ref). Only MCP replies have refs. "
-                    "Check preview picks against original obs.rgb[v, u] before using obs.depth[v, u].",
-                    "motion": "SDK uses native units and constraints (base_link, metres, radians, "
-                    "seconds, XYZW quaternions). S6 opening_ratio is unitless. "
-                    "observe_area moves the arm. Verify the target with measured feedback "
-                    "before dependent actions or restoration. Missing feedback leaves it unverified. "
-                    "After SDK failure only reads and stop remain available in this policy. "
-                    "Return the error and reassess before any new motion.",
-                },
+                "sdk_policy": policy_contract(self.session.available()),
             }
             frames: dict[str, Any] = {}
         elif name == "cap_sdk__stop":

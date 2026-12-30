@@ -4,8 +4,10 @@ import argparse
 import asyncio
 from contextlib import AsyncExitStack
 import json
+import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 from aiohttp.test_utils import TestServer
@@ -13,14 +15,18 @@ import numpy as np
 from pyrobot_experiment import experiment_args, programs, run_client, save_execution
 from pyrobot_g1_video import encode
 from pyrobot_swap.evaluate_swap import TASKS, episode
-from pyrobot_swap.scenes import BLIND, VISION, Scene, localization
-from pyrobot_swap.swap_sim import FOLDER
+from pyrobot_swap.events import Events
+from pyrobot_swap.scenes import BLIND, GOAL_TOLERANCE_M, VISION, Scene, localization
+from pyrobot_swap.swap_sim import FOLDER, SCENE
+
+EXPERIMENTS = Path(__file__).resolve().parents[1] / "experiments/pyrobot"
 
 
 class Recorder:
     trajectory_hz = 50
 
-    def __init__(self, robot, stream):
+    def __init__(self, robot, stream, events=None):
+        self.events = events
         self.stream = stream
         self.last = -1
         m = robot.model
@@ -34,6 +40,10 @@ class Recorder:
 
     def __call__(self, robot):
         d = robot.data
+        if self.events is not None:
+            if self.last < 0:
+                self.events.origin = d.time
+            self.events.record_step(robot)
         if d.time - self.last >= 1 / self.trajectory_hz - 1e-9:
             self.last = d.time
             self.stream.write(json.dumps(dict(sim=d.time, qpos=d.qpos.tolist())) + "\n")
@@ -47,6 +57,15 @@ class Recorder:
             a, b = c.geom
             if (self.robot[a] and self.cabinet[b]) or (self.robot[b] and self.cabinet[a]):
                 self.collision = True
+                if self.events is not None:
+                    m = robot.model
+                    link, obstacle = (a, b) if self.robot[a] else (b, a)
+                    self.events.emit(
+                        robot,
+                        m.body(m.geom_bodyid[obstacle]).name,
+                        "collision",
+                        link=m.body(m.geom_bodyid[link]).name,
+                    )
 
 
 def local_solver(profile, settings, info):
@@ -79,7 +98,7 @@ def local_solver(profile, settings, info):
             )
 
     app.on_response_prepare.append(record_ik)
-    return TestServer(app, host="127.0.0.1")
+    return TestServer(app, host="127.0.0.1"), service
 
 
 async def main():
@@ -91,6 +110,7 @@ async def main():
     parser.add_argument("--max-steps", type=int)
     parser.add_argument("--task", required=True, choices=(*TASKS, "locate"))
     parser.add_argument("--variant", choices=(*VISION, *BLIND), default="full")
+    parser.add_argument("--layout-yaw-deg", type=float, default=0.0)
     parser.add_argument("--online", action="store_true")
     parser.add_argument("--ready", action="store_true", help="Start above red can via SDK")
     parser.add_argument("--video", action="store_true")
@@ -102,8 +122,9 @@ async def main():
     if locate and args.ready:
         parser.error("A read-only localization trial cannot use --ready")
     args.allow_motion = not locate
-    robot = Scene(args.variant, seed=args.seed)
+    robot = Scene(args.variant, seed=args.seed, layout_yaw_deg=args.layout_yaw_deg)
     robot.max_steps = args.max_steps
+    events = Events(robot) if os.getenv("ASPIRE_PYROBOT_FEEDBACK") == "1" and not locate else None
     info = {}
 
     def execute(url):
@@ -127,7 +148,8 @@ async def main():
     async with AsyncExitStack() as stack:
         if args.seed is not None:
             settings = dict(backend_name="simple", iterations=100, damping=0.0002)
-            solver = await stack.enter_async_context(local_solver(robot.profile, settings, info))
+            server, service = local_solver(robot.profile, settings, info)
+            solver = await stack.enter_async_context(server)
             args.solver_port = solver.port
             info.update(
                 solver=settings,
@@ -136,7 +158,7 @@ async def main():
                 camera=robot.calibration["head"]["intrinsics"],
             )
         with tempfile.TemporaryDirectory() as tmp, states.open("x") as stream:
-            record = Recorder(robot, stream)
+            record = Recorder(robot, stream, events)
             score = await episode(
                 Path(tmp),
                 args.solver_port,
@@ -145,8 +167,26 @@ async def main():
                 robot=robot,
                 record=record,
                 ready=args.ready,
+                events=events,
             )
     if args.seed is not None:
+        sys.path.insert(0, str(EXPERIMENTS))
+        if robot.motion_steps:
+            from clearance import first_self_contact
+
+            score["self_contact"] = first_self_contact(
+                SCENE.parent, service.model.arm_joints, robot.model, states
+            )
+        if events is not None:
+            # Only after the policy and the HTTP servers are closed. Never retry motion.
+            for request in info["ik"]:
+                if request["error"] and request["error"]["code"] == "unreachable":
+                    from preflight import explain_rejection
+
+                    request["diagnosis"] = explain_rejection(
+                        service, request["side"], request["joints"], request["target"]
+                    )
+                    break
         info.update(
             motion_steps=robot.motion_steps,
             truncated=robot.truncated,
@@ -165,6 +205,10 @@ async def main():
         or args.variant != "full"
     ):
         submitted = programs(run)
+        if events is not None:
+            info["events"] = events.report(submitted)
+            if len(submitted) == 1:
+                info["call_intervals_s"] = events.intervals(submitted[0].get("activity", []))
         if locate:
             score = localization(robot, submitted)
         score.update(
@@ -181,7 +225,7 @@ async def main():
             and score["physical"]
             and not record.collision
             and record.right_delta < 1e-5
-            and (args.task == "swap" or record.black_delta <= 0.01)
+            and (args.task == "swap" or record.black_delta <= GOAL_TOLERANCE_M)
             and (args.online or score["executions"] == 1)
         )
     else:

@@ -1,0 +1,8 @@
+{
+  "profile": "G1-swap/reduced-left/v1",
+  "source": "pyrobot-sdk@200fcbd examples/G1-swap/hand.py (axes), ASPIRE G1-swap evaluator (palm reference)",
+  "link": "Link_hand_l",
+  "palm_center_m": [0, 0.05, 0.102],
+  "axes": "Local X runs across fingers, Z along the palm, Y inward.",
+  "actuation": "The left hand supports coupled opening and closing."
+}

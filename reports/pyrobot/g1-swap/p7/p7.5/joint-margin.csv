@@ -1,0 +1,8 @@
+job,split,degrees,N,pass_count,moved,limit_hits,under_1deg,min_margin_deg,median_margin_deg,max_speed_ratio,speed_over,j4,cabinet,self_screen
+K3r1,dev,0,15,12,12,9,9,0.0,0.0,0.5026,0,0,0,0
+K3r1,dev,1,15,12,12,0,0,1.0,3.3689,0.5029,0,0,0,0
+K3r1,dev,3,15,12,12,0,0,3.0,3.0,0.3936,0,0,0,0
+J2r1,paired,0,12,12,12,0,10,1e-05,0.29742,0.3337,0,0,0,0
+J2r1,paired,3,12,10,12,0,0,3.0,4.09916,0.3625,0,0,2,0
+K3r1,paired,0,12,8,9,5,5,0.0,0.0,0.5612,0,0,0,0
+K3r1,paired,3,12,9,9,0,0,3.0,3.0,0.3555,0,0,0,0

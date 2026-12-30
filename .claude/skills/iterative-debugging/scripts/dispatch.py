@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -148,13 +149,8 @@ def stage_proposals(run_root: Path, benchmark: str, suite: str, task_id: int, ou
     if not new and not edits:
         raise SystemExit(f"{suite}/task_{task_id} proposed nothing — no verifier needed.")
 
-    manifests = sorted(
-        (campaign_task_dir(run_root, benchmark, suite, task_id) / "validation" / "runs").glob(
-            "*/manifest.json"
-        )
-    )
-    passes = json.loads(manifests[-1].read_text())["passes"] if manifests else "?"
-
+    # In tool-only studies, only the proposal itself may cross the author boundary.
+    private = benchmark == "pyrobot-sim"
     heldout = campaign_settings(run_root)["heldout_count"]
     lines = [
         "# Skills Under Test\n",
@@ -162,21 +158,38 @@ def stage_proposals(run_root: Path, benchmark: str, suite: str, task_id: int, ou
         "NOT in the shared library** — whether they get promoted is what your verdict decides. "
         "Do not go looking for them under `skills/`; this file is their only home. Re-solve the "
         "task from the library PLUS this file, without seeing the author's program.\n",
-        f"The task's own program scores **{passes}/{heldout}** held-out. Read that before drawing "
-        "conclusions from your own score: on a task whose residual failure is kinematic, a low "
-        "score of your own is expected and is **not** by itself a refutation. Judge each proposal "
-        "on whether it transmits and whether its mechanism reproduces.\n",
-        "---\n",
     ]
+    if private:
+        lines.append(
+            f"Author's held-out results withheld (?/{heldout}). Judge each claim independently.\n"
+        )
+    else:
+        runs = report_path.parent / "validation" / "runs"
+        manifests = sorted(runs.glob("*/manifest.json"))
+        passes = json.loads(manifests[-1].read_text())["passes"] if manifests else "?"
+        lines.append(
+            f"The task's own program scores **{passes}/{heldout}** held-out. Read that before drawing "
+            "conclusions from your own score: on a task whose residual failure is kinematic, a low "
+            "score of your own is expected and is **not** by itself a refutation. Judge each proposal "
+            "on whether it transmits and whether its mechanism reproduces.\n"
+        )
+    lines.append("---\n")
     for i, p in enumerate(new, 1):
         lines.append(f"## {i}. → `{p['skill']}` — {p['title']}\n\n**Trigger.** {p['trigger']}\n")
         lines.append("```python\n" + (p.get("code") or "").strip() + "\n```\n")
-        lines.append(f"**Evidence.** {p.get('evidence', '')}\n\n---\n")
+        if not private:
+            lines.append(f"**Evidence.** {p.get('evidence', '')}\n\n---\n")
     if edits:
         lines.append("## Edits\n")
         for e in edits:
-            lines.append(f"### `{e['skill']}` § {e.get('section', '')}\n")
-            lines.append(f"**Change.** {e.get('change', '')}\n\n*Why:* {e.get('why', '')}\n")
+            heading = f"### `{e['skill']}`"
+            if not private or e.get("section"):
+                heading += f" § {e.get('section', '')}"
+            lines.append(heading + "\n")
+            change = f"**Change.** {e.get('change', '')}"
+            if not private:
+                change += f"\n\n*Why:* {e.get('why', '')}"
+            lines.append(change + "\n")
     if benchmark != "pyrobot-sim":
         lines.append("\n---\n" + STANDING_DISPUTES)
 
@@ -225,6 +238,7 @@ def main() -> int:
     parser.add_argument("--gpu", required=True)
     parser.add_argument("--benchmark", default="libero-pro")
     parser.add_argument("--run-root", type=Path, default=None)
+    parser.add_argument("--managed", action="store_true", help="tool-only PyRobot Fix Loop worker")
     parser.add_argument(
         "--unseen-seeds",
         default=None,
@@ -256,6 +270,49 @@ def main() -> int:
     common = COMMON_ADDENDA.format(cap_root=ROOT)
     settings = campaign_settings(run_root)
     unseen_seeds = args.unseen_seeds or format_seed_range(settings["unseen_seeds"])
+
+    if args.benchmark == "pyrobot-sim":
+        from cap_harness.pyrobot.tasks import assignment
+
+        tasks = json.loads((run_root / "tasks.json").read_text())
+        task = next(
+            t
+            for t in tasks
+            if (t["benchmark"], t["suite"], t["task_id"])
+            == (args.benchmark, args.suite, args.task_id)
+        )
+    if args.managed:
+        if args.benchmark != "pyrobot-sim" or args.role != "worker" or args.append:
+            parser.error("--managed is for simulation workers without custom addenda")
+        from cap_harness.pyrobot.benchmark import HORIZON
+        from cap_harness.pyrobot.guidance import experience, guidance
+
+        profile = guidance()
+        # Render directly from public sources. Neither the coordinator paths nor
+        # unseen splits belong in a tool-only author's context.
+        text = (SKILL_ROOT / "pyrobot-worker.md").read_text()
+        text += "\n" + (SKILL_ROOT / "skills/pyrobot.md").read_text()
+        text += (
+            f"\nDevelopment batch size: {len(settings['dev_seeds'])}. Horizon: {HORIZON} ticks.\n"
+        )
+        if profile["tool_guide"]:
+            text += (
+                "\nObserve lists the enabled interfaces. Use describe for signatures, "
+                "record types, limits and alternatives. No particular algorithm is required.\n"
+            )
+        if profile["practice"]:
+            text += "\n" + experience(SKILL_ROOT) + "\n"
+            if os.getenv("ASPIRE_PYROBOT_FEEDBACK") == "1":
+                text += (
+                    "\ninspect_trial lists actions and relative events. review_evidence retrieves "
+                    "specific actions, mask overlays or recorded frames by event or time. "
+                    "Use these only after development runs. A contact signal or peak relative "
+                    "displacement does not by itself prove a drop.\n"
+                )
+        out = out_dir / f"worker_{args.suite}_{args.task_id}.txt"
+        out.write_text(text + assignment(task))
+        print(out)
+        return 0
 
     if args.role == "worker":
         horizon = "use the benchmark default"
@@ -309,34 +366,56 @@ def main() -> int:
 
     text = body + "\n\n---\n\n## Coordinator addenda\n" + addenda
     if args.benchmark == "pyrobot-sim":
-        tasks = json.loads((run_root / "tasks.json").read_text())
-        task = next(
-            t
-            for t in tasks
-            if (t["benchmark"], t["suite"], t["task_id"])
-            == (args.benchmark, args.suite, args.task_id)
-        )
+        from cap_harness.pyrobot.extensions import descriptions
+        from cap_harness.pyrobot.guidance import experience
+
         profile = (SKILL_ROOT / "pyrobot-sim.md").read_text()
+        profile += "\n" + experience(SKILL_ROOT) + "\n"
+        if tools := descriptions():
+            profile += (
+                "\nAvailable optional policy functions (bare names). Keep the current "
+                "ASPIRE_PYROBOT_* settings throughout this assignment.\n"
+                + json.dumps(tools, indent=2)
+                + "\n"
+            )
+        if os.getenv("ASPIRE_PYROBOT_FEEDBACK") == "1":
+            profile += (
+                "\nKeep ASPIRE_PYROBOT_FEEDBACK=1. After each development sweep, inspect "
+                "evaluation/protocol.json events alongside trace/calls/*/output.json activity. "
+                "Match call to index, sim_s to video seconds. The evaluator reports distances in "
+                "metres, not action instructions. The development summary is available with "
+                ".venv-pyrobot/bin/python -IB experiments/pyrobot/feedback.py RUN_DIR [...]. "
+                "Use this post-run evidence in your revision notes only.\n"
+            )
 
         if args.role == "worker":
             role = (
                 "You are the Fix Loop worker. Write only inside TASK_DIR. Start from scratch. "
-                "Never probe unseen or held-out seeds. Audit for privileged inputs before selection. "
+                "Before selection use development seeds only. After selection run Step 4 once "
+                "on UNSEEN_SEEDS without revision. Held-out validation is coordinator-only. "
+                "Use the listed diagnostic files only. Do not open run.json, pyrobot/execution.json "
+                "or episode/steps.jsonl, even for observation probes. "
+                "Audit for privileged inputs before selection. "
                 "Report the selected version and residual failures. In skill_report.json include "
                 "schema_version (1), benchmark, suite, task_id, skill_library_sha, consulted "
-                "(skill, section, verdict, evidence), proposed_new (empty) and proposed_edits "
-                "(skill, section, change, why). Only propose evidenced prose, no code or recipes."
+                "(skill, section, verdict, evidence), proposed_new (skill, title, trigger, code, "
+                "evidence) and proposed_edits (skill, section, change, why). Only propose reusable "
+                "ideas backed by evidence. No solutions, private results or task constants."
             )
         else:
-            role = "Write only in VERIFY_DIR. Read proposed_skills.md there before Stage 0."
+            role = (
+                "Write only in VERIFY_DIR. Read proposed_skills.md there before Stage 0. "
+                "Never inspect task directories, other runs, examples, scores or author files. "
+                "If exposed, stop and report void. The verifier's five-trial, two-attempt "
+                "budget below replaces the development budget."
+            )
             seeds = settings["dev_seeds"][:5]
             if len(seeds) < 5:
                 raise SystemExit("Skill verification needs five development seeds")
             body = body.replace("51, 52, 53, 54, 55", ", ".join(map(str, seeds)))
             body = body.replace("--seeds 51-55", "--seeds " + " ".join(map(str, seeds)))
         text = f"{profile}\n{role}\n\n{body}\n"
-        if goal := task.get("language") or task.get("task_name"):
-            text += f"\nTask goal\n\n{goal}\n"
+        text += assignment(task)
     if args.suite.endswith("_task"):
         text += TASK_SUITE_NOTE
     if args.append is not None:

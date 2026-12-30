@@ -1,0 +1,19 @@
+name,uuid,strict,swivel,why0,why1,sec_strict,sec_swivel
+E2r1-v01-51,f3817440509b462f862f4e2f4b040919.json,False,True,Counter({0: 3}),"Counter({1: 9, 2: 9, 4: 5, 6: 5, 3: 4, 0: 3, 5: 1})",0.251,1.08
+E2r1-v03-51,36c813d8a1f24605b60a06519f87b90a.json,False,True,"Counter({0: 19, 1: 1})","Counter({0: 19, 1: 18, 3: 10, 2: 9, 5: 8, 4: 7})",0.409,1.595
+E3r1-v03-51,1aef13bbdcf14fcd9611663a4b8ebe2a.json,False,True,Counter({0: 9}),"Counter({0: 9, 1: 8, 5: 5, 2: 4, 4: 4, 3: 1})",0.262,1.197
+E3r1-v04-51,4c94c9d21cc040f28b764fce2f338918.json,False,True,"Counter({0: 19, 2: 2})","Counter({2: 24, 0: 19, 5: 19, 4: 18, 1: 14, 3: 9})",0.293,1.631
+E3r1-v04-51,6269258ed7ae42018aa0e68f13b42f85.json,True,True,"Counter({0: 17, 1: 3})","Counter({0: 17, 1: 17, 4: 17, 5: 13, 2: 9, 3: 9})",0.65,1.634
+E3r1-v04-51,c7fcfb1f8f5b4582ad50749b64e06039.json,False,True,"Counter({0: 13, 1: 3, 3: 2, 5: 1})","Counter({3: 20, 1: 18, 4: 16, 5: 15, 0: 13, 2: 9})",0.523,1.655
+F2r1-v00-51,2894ad9ffd7247369075ca27954e27c0.json,False,True,"Counter({0: 7, 1: 1})","Counter({1: 8, 0: 7, 3: 5, 2: 4, 5: 4, 4: 3})",0.301,1.094
+F3r1-v02-51,6d0d82f7275d4badb67f473ac55f4fec.json,False,True,"Counter({0: 6, 2: 1})","Counter({2: 22, 1: 19, 5: 10, 3: 9, 6: 9, 0: 6, 4: 3, 7: 3})",0.664,2.698
+F3r1-v03-51,b8202898da7a4a88822bd53df95dc7d7.json,True,True,"Counter({0: 20, 2: 2, 1: 1})","Counter({1: 41, 2: 41, 0: 20, 5: 20, 6: 18, 3: 17, 4: 7})",1.535,4.426
+H2r1-v02-52,544bcc06200c4232b2daa7059bb3a7b9.json,False,False,"Counter({0: 19, 1: 14})","Counter({0: 19, 1: 16, 2: 10})",0.564,0.785
+H2r1-v02-53,3d74ae5691664768921267f2bd2822d7.json,False,True,Counter({0: 25}),"Counter({0: 25, 2: 2, 3: 2, 1: 1})",0.522,1.258
+H2r1-v02-58,8930bb017c684397baa8bc4bbc137b3f.json,False,True,Counter({0: 21}),"Counter({0: 21, 1: 21, 2: 3, 3: 2})",0.629,1.159
+H2r1-v02-61,d60fe33647a04e99bd6baed9b6b3532b.json,False,True,"Counter({0: 21, 1: 1, 2: 1})","Counter({0: 21, 2: 7, 1: 5, 3: 2, 4: 1, 5: 1})",0.463,0.934
+H2r1-v02-64,cd121579ea27425b88cf67d7e8a1420c.json,False,True,"Counter({0: 17, 1: 2})","Counter({1: 19, 0: 17, 3: 2, 2: 1, 5: 1})",0.749,1.329
+H3r1-v00-51,d42f5b950083486db1e2848d6a413b34.json,False,True,Counter({0: 4}),"Counter({1: 8, 4: 6, 5: 6, 0: 4, 2: 4, 3: 4})",0.236,0.723
+H3r1-v01-51,5f6f86b4bfd24616828eb0700e79379e.json,False,True,Counter({0: 4}),"Counter({1: 8, 4: 5, 0: 4, 2: 3, 3: 1, 5: 1})",0.175,0.845
+H3r1-v02-51,319d33ed9edf4bb38b4acdaedb3afbd0.json,True,True,Counter({0: 9}),"Counter({1: 21, 4: 14, 0: 9, 2: 9, 3: 6, 5: 5})",0.475,2.037
+H3r1-v02-51,c18ac5e6624e4ec0a747b34423e070a0.json,True,True,"Counter({0: 13, 1: 1, 2: 1})","Counter({0: 13, 4: 13, 2: 10, 1: 9, 3: 9, 5: 9})",0.764,2.059

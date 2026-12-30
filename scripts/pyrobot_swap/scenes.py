@@ -9,6 +9,7 @@ from pyrobot_backend.web import OPERATIONS_KEY
 from .swap_sim import SwapSimulation
 
 NAMES = ("red", "black")
+GOAL_TOLERANCE_M = 0.01
 
 VISION = ("full", "head_rgb", "wrist", "mono", "noise")
 # Changes relative to the development scene: red X/Y in mm, arm joint 2 in degrees.
@@ -35,7 +36,7 @@ def condition(seed):
 
 
 class Scene(SwapSimulation):
-    def __init__(self, variant="full", *, seed=None):
+    def __init__(self, variant="full", *, seed=None, layout_yaw_deg=0.0):
         super().__init__()
         self.variant = variant
         self.rng = np.random.default_rng(3917 if seed is None else seed)
@@ -43,8 +44,24 @@ class Scene(SwapSimulation):
         if variant in BLIND:
             dx, dy, angle = BLIND[variant]
             self.condition.update(red_xy=[dx / 1000, dy / 1000], arm_rad=math.radians(angle))
-        if seed or variant in BLIND:
+        if layout_yaw_deg:
+            self._rotate_layout(layout_yaw_deg)
+        if seed or variant in BLIND or layout_yaw_deg:
             self._reset(self.condition)
+
+    def _rotate_layout(self, degrees):
+        """Rotate the initial centers about their centroid. Keep the task frame fixed."""
+        theta = math.radians(degrees)
+        if not math.isfinite(theta):
+            raise ValueError("Layout angle must be finite")
+        x, y = math.cos(theta), math.sin(theta)
+        base = np.array([self.model.body(name).pos[:2] for name in NAMES])
+        points = base + [self.condition[name + "_xy"] for name in NAMES]
+        center = points.mean(axis=0)
+        moved = center + (points - center) @ np.array([[x, y], [-y, x]])
+        self.condition["layout_yaw_deg"] = degrees
+        for name, delta in zip(NAMES, moved - base, strict=True):
+            self.condition[name + "_xy"] = delta.tolist()
 
     def _reset(self, c):
         m, d = self.model, self.data
@@ -111,5 +128,5 @@ def localization(robot, events):
         task="locate",
         errors_m=errors,
         captured=captured,
-        success=captured and all(x is not None and x <= 0.01 for x in errors.values()),
+        success=captured and all(x is not None and x <= GOAL_TOLERANCE_M for x in errors.values()),
     )

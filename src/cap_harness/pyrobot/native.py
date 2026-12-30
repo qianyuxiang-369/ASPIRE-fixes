@@ -112,8 +112,16 @@ def binding(name: str):
 
 
 def policy_signature(signature) -> str:
-    """Show the unqualified SDK types available in the injected policy namespace."""
-    return str(signature).replace("pyrobot_sdk.types.", "")
+    """Use the record names in the policy catalog instead of import paths."""
+    text = str(signature)
+    for prefix in (
+        "pyrobot_sdk.types.",
+        "cap_harness.contracts.",
+        "cap_harness.pyrobot.scene.",
+        "cap_harness.pyrobot.planning.",
+    ):
+        text = text.replace(prefix, "")
+    return text
 
 
 def description(name: str) -> str:
@@ -364,6 +372,7 @@ class Invocation:
         self.session = session
         self.epoch = session.epoch
         self.calls: list[dict] = []
+        self.activity: list[dict] = []
         self.frames: dict[str, object] = {}
 
     def call(self, name: str, *args, **kwargs):

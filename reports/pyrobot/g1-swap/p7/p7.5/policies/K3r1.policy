@@ -1,0 +1,117 @@
+result = {'status': 'observation unavailable'}
+obs = pyrobot.capture('head')
+state = pyrobot.get_state('left')
+if not obs.success:
+    result = obs
+elif not state.success:
+    result = state
+elif obs.data is not None and state.data is not None:
+    red = segment_text(obs.data, 'red can')
+    black = segment_text(obs.data, 'black can')
+    result = {'status': 'segmentation failed', 'red': red.error, 'black': black.error}
+    if red.ok and black.ok and len(red.segmentations) > 0 and len(black.segmentations) > 0:
+        rp = mask_to_point_cloud(obs.data, red.segmentations[0], trim_depth=True)
+        bp = mask_to_point_cloud(obs.data, black.segmentations[0], trim_depth=True)
+        if len(rp.points) > 100 and len(bp.points) > 100:
+            rlo = np.percentile(rp.points, 2, axis=0)
+            rhi = np.percentile(rp.points, 98, axis=0)
+            blo = np.percentile(bp.points, 2, axis=0)
+            bhi = np.percentile(bp.points, 98, axis=0)
+            rc = (rlo + rhi) / 2
+            bc = (blo + bhi) / 2
+            stage = (rc + bc) / 2 + np.array([-0.14, 0, 0])
+            floor = min(float(np.min(rp.points[:, 2])), float(np.min(bp.points[:, 2]))) - 0.003
+            cabinet = [min(float(rc[0]), float(bc[0])) - 0.10, min(float(rc[1]), float(bc[1])) - 0.30, floor - 0.30, max(float(rc[0]), float(bc[0])) + 0.30, max(float(rc[1]), float(bc[1])) + 0.30, floor]
+            starts = [rc, bc, stage]
+            ends = [stage, rc, bc]
+            result = {'status': 'planning'}
+            active = True
+            for k in range(3):
+                if active:
+                    st = pyrobot.get_state('left')
+                    if not st.success:
+                        result = st
+                        active = False
+                    elif st.data is None:
+                        result = {'status': 'missing arm feedback'}
+                        active = False
+                    else:
+                        start = starts[k]
+                        end = ends[k]
+                        up = np.array([0, 0, 0.135])
+                        centers = np.array([start + up, start, start + up, end + up, end, end + up])
+                        paths = axial_grasps(centers, [0, 0, 1], [0, 0.05, 0.102], samples=72)
+                        boxes = [cabinet]
+                        if k == 2:
+                            boxes = [cabinet, [float(rc[0])-0.045, float(rc[1])-0.045, floor, float(rc[0])+0.045, float(rc[1])+0.045, float(rhi[2])+0.015]]
+                        if k == 0:
+                            paths = paths[:72]
+                        plan = plan_paths(st.data, paths, 'left', boxes=boxes, free_segments=[0], swivel=True)
+                        if not plan.ok:
+                            result = {'status': 'planning failed', 'transfer': k, 'diagnostics': plan.diagnostics}
+                            active = False
+                        else:
+                            opened = pyrobot.set_gripper('open', 'left', 1.0)
+                            if not opened.success:
+                                result = opened
+                                active = False
+                            else:
+                                hand = pyrobot.get_state('left')
+                                if not hand.success:
+                                    result = hand
+                                    active = False
+                                elif hand.data is None or hand.data.opening_ratio is None or hand.data.opening_ratio < 0.9:
+                                    result = {'status': 'open not verified'}
+                                    active = False
+                            for i in range(6):
+                                if active:
+                                    if i == 0:
+                                        move = pyrobot.move_joint_trajectory(plan.segments[0], [2.0] * len(plan.segments[0]), 'left')
+                                    else:
+                                        move = pyrobot.move_to_pose(plan.poses[i], 2.0, 'left', joint_reference=plan.waypoints[i])
+                                    if not move.success:
+                                        result = move
+                                        active = False
+                                    else:
+                                        feedback = pyrobot.get_state('left')
+                                        if not feedback.success:
+                                            result = feedback
+                                            active = False
+                                        elif feedback.data is None:
+                                            result = {'status': 'missing pose feedback'}
+                                            active = False
+                                        else:
+                                            actual = feedback.data.ee_pose
+                                            target = plan.poses[i]
+                                            dist = np.linalg.norm(np.array([actual.x-target.x, actual.y-target.y, actual.z-target.z]))
+                                            if dist > 0.015:
+                                                result = {'status': 'pose not reached', 'distance': dist}
+                                                active = False
+                                    if active and i == 1:
+                                        close = pyrobot.set_gripper('close', 'left', 2.0)
+                                        if not close.success:
+                                            result = close
+                                            active = False
+                                        else:
+                                            hand = pyrobot.get_state('left')
+                                            if not hand.success:
+                                                result = hand
+                                                active = False
+                                            elif hand.data is None or hand.data.opening_ratio is None:
+                                                result = {'status': 'grasp feedback unavailable'}
+                                                active = False
+                                    if active and i == 4:
+                                        release = pyrobot.set_gripper('open', 'left', 2.0)
+                                        if not release.success:
+                                            result = release
+                                            active = False
+                                        else:
+                                            hand = pyrobot.get_state('left')
+                                            if not hand.success:
+                                                result = hand
+                                                active = False
+                                            elif hand.data is None or hand.data.opening_ratio is None or hand.data.opening_ratio < 0.9:
+                                                result = {'status': 'release not verified'}
+                                                active = False
+            if active:
+                result = {'status': 'motions complete; object placement unverified'}

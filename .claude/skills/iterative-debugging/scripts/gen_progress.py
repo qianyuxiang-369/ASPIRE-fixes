@@ -234,6 +234,9 @@ def skill_state(attempt_dir: Path, verify_dir: Path) -> tuple[str, int]:
     verification = read_json(verify_dir / "verification_report.json")
     if verification is None:
         return "proposed", len(proposals)
+    if source := verification.get("skill_report_sha256"):
+        if source != sha256_file(attempt_dir / "skill_report.json"):
+            return "proposed", len(proposals)
     verdict = str(verification.get("verdict", "")).lower()
     return (verdict if verdict in {"verified", "refuted"} else "proposed"), len(proposals)
 

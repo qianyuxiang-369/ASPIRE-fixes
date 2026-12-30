@@ -1,0 +1,49 @@
+campaign,task,vision,feedback,phase,program_sha256,selected,runs,program_ok,task_success,protocol_success,runs_with_sdk,cabinet_collision,videos,runs_with_segmentation,events,common_error,sum_wall_s,sum_sim_s,segmentation_calls,sum_segmentation_s
+A2r1,2,0,0,v00,599d264ebe99e2393a911f7733501bd51fdfd5855c3e7a8bb222e7e1bb80fcbc,1,15,0,0,0,0,0,15,0,0,line 17: .T is not an SDK field or array metadata,152.413,0.0,0,0
+A2r1,2,0,0,v01,d108fa8552dea8adea7c5bb6f495b3067f586b1fcb9acdba9efd5a6185fdb169,0,15,0,0,0,15,0,15,0,0,IK_UNREACHABLE,236.171,15.0,0,0
+A2r1,2,0,0,v02,be920f24f63ff977402fe058b62fb4e8d9cf817c62f7e1949a80000cc0be8026,0,15,0,0,0,15,0,15,0,0,IK_UNREACHABLE,236.493,15.0,0,0
+A2r1,2,0,0,v03,edc5dcccdc2f0bf5fea4dda0920822cf30c3e4b72a703ec5c67ddab6fc1b9146,0,15,0,0,0,15,0,15,0,0,IK_UNREACHABLE,225.354,15.0,0,0
+A2r1,2,0,0,v04,42968dd2b27e96c805f028f81e23fa06e37a99344022f880fc2396bb24f25a72,0,15,0,0,0,0,0,15,0,0,finish with result = ... at top level or in every final if/else branch,118.835,0.0,0,0
+A2r1,2,0,0,v05,2f124126332d378306f4666179b1fe0c052a1bba66771e7e4cd1116dfe581e61,0,15,0,0,0,15,0,15,0,0,IK_UNREACHABLE,229.99,15.0,0,0
+A2r1,2,0,0,check,599d264ebe99e2393a911f7733501bd51fdfd5855c3e7a8bb222e7e1bb80fcbc,1,15,0,0,0,0,0,15,0,0,line 17: .T is not an SDK field or array metadata,144.405,0.0,0,0
+A2r1,2,0,0,validation,599d264ebe99e2393a911f7733501bd51fdfd5855c3e7a8bb222e7e1bb80fcbc,1,50,0,0,0,0,0,50,0,0,line 17: .T is not an SDK field or array metadata,309.78,0.0,0,0
+A3r1,3,0,0,v00,ebac381152f10addff402c0765063c5557ed939eaa4aa321aa64ee327b2d4518,1,15,0,0,0,15,0,15,0,0,IK_UNREACHABLE,213.727,15.0,0,0
+A3r1,3,0,0,v01,711fd6898dc3968bd7b6cad5afae914de59100df1a3a23142a194c117595795f,0,15,0,0,0,15,0,15,0,0,IK_UNREACHABLE,200.526,15.0,0,0
+A3r1,3,0,0,v02,80dcb942ade33a6c8a805f3e0c033e0f35304275db62f330937d91c454a61428,0,15,0,0,0,15,0,15,0,0,IK_UNREACHABLE,181.244,15.0,0,0
+A3r1,3,0,0,check,ebac381152f10addff402c0765063c5557ed939eaa4aa321aa64ee327b2d4518,1,15,0,0,0,15,0,15,0,0,IK_UNREACHABLE,198.885,15.0,0,0
+A3r1,3,0,0,validation,ebac381152f10addff402c0765063c5557ed939eaa4aa321aa64ee327b2d4518,1,50,0,0,0,50,0,50,0,0,IK_UNREACHABLE,327.188,50.0,0,0
+B2r1,2,1,0,v00,8a2b09c191b0cf0ef755cf3c90140e579e44b7e1391f2e687daaa1b648f19ffa,1,15,0,0,0,0,0,15,0,0,finish with result = ... at top level or in every final if/else branch,159.715,0.0,0,0
+B2r1,2,1,0,v01,66af7bd9b26181e2986255f32b664bf3b33e9d584be504a9539f5d75e26e39d7,0,15,0,0,0,15,0,15,15,0,IK_UNREACHABLE,371.565,15.0,30,119.898
+B2r1,2,1,0,v02,02e54ec5bed9ae4c80ed0c0e854a8b110e0120a139c5381b0e2d59c08b1fc102,0,15,0,0,0,15,0,15,15,0,IK_UNREACHABLE,336.465,15.0,30,132.909
+B2r1,2,1,0,v03,fed9c6f1b9ec0ce8f857cf1e899fc6f9188355ad9db92cdcfdad686bf83dd2e2,0,15,0,0,0,15,0,15,15,0,IK_UNREACHABLE,310.916,15.0,30,93.643
+B2r1,2,1,0,check,8a2b09c191b0cf0ef755cf3c90140e579e44b7e1391f2e687daaa1b648f19ffa,1,15,0,0,0,0,0,15,0,0,finish with result = ... at top level or in every final if/else branch,98.908,0.0,0,0
+B2r1,2,1,0,validation,8a2b09c191b0cf0ef755cf3c90140e579e44b7e1391f2e687daaa1b648f19ffa,1,50,0,0,0,0,0,50,0,0,finish with result = ... at top level or in every final if/else branch,362.433,0.0,0,0
+B3r1,3,1,0,v00,58139ff891f0dad967a5d426c2e14afd74a91b1c5371cb492f7ec2d115ee0e88,1,15,0,0,0,0,0,15,0,0,finish with result = ... at top level or in every final if/else branch,157.487,0.0,0,0
+B3r1,3,1,0,v01,75c12daaf439478fc967db279f5c8f7d38d3826c314d36ed9179f5c5b694b23b,0,15,0,0,0,15,0,15,15,0,IK_UNREACHABLE,278.797,15.0,30,85.692
+B3r1,3,1,0,v02,df912c7536a8480e2920300bb0ddcf488a990822ca6eb4cda26ee12c54c0a4cc,0,15,0,0,0,15,0,15,15,0,IK_UNREACHABLE,265.745,15.0,30,83.89
+B3r1,3,1,0,v03,f2ceed4d3fcbf39b20134a71d60fa03dfe0bfe6a08f2632b7966c1ded28e6e3f,0,15,0,0,0,15,0,15,15,0,IK_UNREACHABLE,268.461,15.0,30,84.635
+B3r1,3,1,0,check,58139ff891f0dad967a5d426c2e14afd74a91b1c5371cb492f7ec2d115ee0e88,1,15,0,0,0,0,0,15,0,0,finish with result = ... at top level or in every final if/else branch,93.304,0.0,0,0
+B3r1,3,1,0,validation,58139ff891f0dad967a5d426c2e14afd74a91b1c5371cb492f7ec2d115ee0e88,1,50,0,0,0,0,0,50,0,0,finish with result = ... at top level or in every final if/else branch,263.032,0.0,0,0
+C2r1,2,0,1,v00,5be82a3339f598d6ca392537638ae687763ff1f122b920b0d0d3566e1cb54288,1,15,0,0,0,0,0,15,0,0,finish with result = ... at top level or in every final if/else branch,155.834,0.0,0,0
+C2r1,2,0,1,v01,9e6975bd84b7a4124e940d4ba966d1b31016c446c32724455e472773cac084cb,0,15,0,0,0,0,0,15,0,0,"line 8: unavailable function im[:, :, 0].astype, use only functions listed in sdk_pol",177.709,0.0,0,0
+C2r1,2,0,1,v02,8248b488fd4b901e46bfedc59b7e6d540a88e97e9547cf91e0664a1cdd2e93ae,0,15,0,0,0,0,0,15,0,0,line 23: .T is not an SDK field or array metadata,186.146,0.0,0,0
+C2r1,2,0,1,check,5be82a3339f598d6ca392537638ae687763ff1f122b920b0d0d3566e1cb54288,1,15,0,0,0,0,0,15,0,0,finish with result = ... at top level or in every final if/else branch,165.245,0.0,0,0
+C2r1,2,0,1,validation,5be82a3339f598d6ca392537638ae687763ff1f122b920b0d0d3566e1cb54288,1,50,0,0,0,0,0,50,0,0,finish with result = ... at top level or in every final if/else branch,391.773,0.0,0,0
+C3r1,3,0,1,v00,a7f4a4bd7b0ef3ac8173412b21c4bdb80dc54c19cff37ad7521d916ebfcbee36,1,15,0,0,0,0,0,15,0,0,finish with result = ... at top level or in every final if/else branch,146.445,0.0,0,0
+C3r1,3,0,1,v01,f18ab0edf04ec5545cad31480e65c6a2a6a6d1af74355ad9034fdb8880ee0ee9,0,15,0,0,0,15,0,15,0,0,IK_UNREACHABLE,163.034,15.0,0,0
+C3r1,3,0,1,v02,ebf90c7cfef3bb54908ead2622ca5c3c2b2c72865b2591162d266c66cd8bb0e6,0,15,0,0,0,15,0,15,0,0,IK_UNREACHABLE,159.651,15.0,0,0
+C3r1,3,0,1,v03,927c514e6d8a2fa21665900c7f8db6431d959c67dfb7a1220829aa01b13aadcb,0,15,0,0,0,15,0,15,0,0,IK_UNREACHABLE,210.16,15.0,0,0
+C3r1,3,0,1,check,a7f4a4bd7b0ef3ac8173412b21c4bdb80dc54c19cff37ad7521d916ebfcbee36,1,15,0,0,0,0,0,15,0,0,finish with result = ... at top level or in every final if/else branch,91.732,0.0,0,0
+C3r1,3,0,1,validation,a7f4a4bd7b0ef3ac8173412b21c4bdb80dc54c19cff37ad7521d916ebfcbee36,1,50,0,0,0,0,0,50,0,0,finish with result = ... at top level or in every final if/else branch,326.818,0.0,0,0
+D2r1,2,1,1,v00,beb1897555a5f04a23490926bbfffca7215f81e3047640e2ada2740b51bfa834,1,15,0,0,0,0,0,15,0,0,finish with result = ... at top level or in every final if/else branch,149.953,0.0,0,0
+D2r1,2,1,1,v01,ce557ac2ec104ec97f17d2ae017a6e9b646cff8fbb5c9773a600ca1b8243a1c2,0,15,0,0,0,15,0,15,15,0,IK_UNREACHABLE,342.576,15.0,30,84.177
+D2r1,2,1,1,v02,bd8b2f98640c11c94c683e16d339d97889dfb6bceee2a726e12cef6bde21c92b,0,15,0,0,0,15,0,15,15,0,IK_UNREACHABLE,348.236,15.0,30,126.854
+D2r1,2,1,1,v03,8599fe515ad9a2d45f64f145d4856845e67883d14f0f2146d6fa5c40f0723c27,0,15,0,0,0,15,0,15,15,0,IK_UNREACHABLE,388.134,45.0,30,91.928
+D2r1,2,1,1,check,beb1897555a5f04a23490926bbfffca7215f81e3047640e2ada2740b51bfa834,1,15,0,0,0,0,0,15,0,0,finish with result = ... at top level or in every final if/else branch,113.811,0.0,0,0
+D2r1,2,1,1,validation,beb1897555a5f04a23490926bbfffca7215f81e3047640e2ada2740b51bfa834,1,50,0,0,0,0,0,50,0,0,finish with result = ... at top level or in every final if/else branch,338.38,0.0,0,0
+D3r1b,3,1,1,v00,db9f8d9f20fd9273f9d4386dc9cc463d36dd6dd4bab361ada9adcf44f472dd62,1,15,0,0,0,0,0,15,0,0,finish with result = ... at top level or in every final if/else branch,103.685,0.0,0,0
+D3r1b,3,1,1,v01,882e445f5b1d625a88b79a268874040171c52f1f7763674802998584e3e74812,0,15,0,0,0,15,0,15,15,0,IK_UNREACHABLE,191.261,15.0,30,46.277
+D3r1b,3,1,1,v02,67310983e3f079d907b27f57bc3907dada2ef2189e99ff7109d57f84de55a370,0,15,0,0,0,15,0,15,15,0,IK_UNREACHABLE,195.534,15.0,30,49.343
+D3r1b,3,1,1,v03,484b86798026642a74a7175625f5097482a3d0d2f879b73f86e0b5fdfce5fd16,0,15,0,0,0,15,0,15,15,0,IK_UNREACHABLE,195.125,15.0,30,49.212
+D3r1b,3,1,1,check,db9f8d9f20fd9273f9d4386dc9cc463d36dd6dd4bab361ada9adcf44f472dd62,1,15,0,0,0,0,0,15,0,0,finish with result = ... at top level or in every final if/else branch,83.316,0.0,0,0
+D3r1b,3,1,1,validation,db9f8d9f20fd9273f9d4386dc9cc463d36dd6dd4bab361ada9adcf44f472dd62,1,50,0,0,0,0,0,50,0,0,finish with result = ... at top level or in every final if/else branch,244.611,0.0,0,0

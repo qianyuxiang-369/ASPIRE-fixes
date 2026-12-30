@@ -1,0 +1,139 @@
+result = {'status': 'initializing'}
+ok = True
+obsr = pyrobot.capture('head')
+if not obsr.success:
+    result = obsr
+    ok = False
+state = pyrobot.get_state('left')
+if not state.success:
+    result = state
+    ok = False
+if ok:
+    red = segment_text(obsr.data, 'red can')
+    black = segment_text(obsr.data, 'black can')
+    if not red.ok or not black.ok or len(red.segmentations) == 0 or len(black.segmentations) == 0:
+        result = {'status': 'segmentation failed', 'red': red.error, 'black': black.error}
+        ok = False
+if ok:
+    rc = mask_to_point_cloud(obsr.data, red.segmentations[0], trim_depth=True)
+    bc = mask_to_point_cloud(obsr.data, black.segmentations[0], trim_depth=True)
+    if len(rc.points) < 20 or len(bc.points) < 20:
+        result = {'status': 'insufficient depth'}
+        ok = False
+if ok:
+    rlo = np.percentile(rc.points, 2, axis=0)
+    rhi = np.percentile(rc.points, 98, axis=0)
+    blo = np.percentile(bc.points, 2, axis=0)
+    bhi = np.percentile(bc.points, 98, axis=0)
+    rcenter = (rlo + rhi) / 2
+    bcenter = (blo + bhi) / 2
+    surface = measure_surface([obsr.data], float(min(rlo[2], blo[2])), tolerance=0.012)
+    direction = rcenter - bcenter
+    direction = np.array([direction[0], direction[1], 0.0])
+    separation = np.linalg.norm(direction)
+    if separation < 0.08:
+        result = {'status': 'can positions too close or ambiguous'}
+        ok = False
+if ok:
+    temporary = rcenter + direction / separation * 0.09
+    if temporary[0] < surface.minimum[0] + 0.035 or temporary[0] > surface.maximum[0] - 0.035 or temporary[1] < surface.minimum[1] + 0.035 or temporary[1] > surface.maximum[1] - 0.035:
+        result = {'status': 'no verified temporary space', 'temporary': temporary}
+        ok = False
+if ok:
+    cabinet = [float(surface.minimum[0]), float(surface.minimum[1]), float(surface.center[2] - 0.3), float(surface.maximum[0]), float(surface.maximum[1]), float(surface.center[2] - 0.005)]
+    starts = [rcenter, bcenter, temporary]
+    ends = [temporary, rcenter, bcenter]
+    names = ['red can', 'black can', 'red can']
+    for k in range(3):
+        if ok:
+            st = pyrobot.get_state('left')
+            if not st.success:
+                result = st
+                ok = False
+        if ok:
+            src = starts[k]
+            dst = ends[k]
+            highsrc = src + np.array([0.0, 0.0, 0.135])
+            highdst = dst + np.array([0.0, 0.0, 0.135])
+            centers = np.array([src, src, highsrc, highdst, dst, dst])
+            paths = axial_grasps(centers, [0.0, 0.0, 1.0], [0.0, 0.05, 0.102], samples=36, standoff=[0.10, 0.0, 0.0, 0.0, 0.0, 0.10])
+            other = bcenter
+            if k == 1:
+                other = temporary
+            if k == 2:
+                other = rcenter
+            otherbox = [float(other[0]-0.04), float(other[1]-0.04), float(surface.center[2]), float(other[0]+0.04), float(other[1]+0.04), float(max(rhi[2], bhi[2])+0.01)]
+            plan = plan_paths(st.data, paths, 'left', boxes=[cabinet, otherbox], free_segments=[0], swivel=True)
+            if not plan.ok:
+                result = {'status': 'planning failed', 'transfer': k, 'diagnostics': plan.diagnostics}
+                ok = False
+        if ok:
+            for j in range(6):
+                if ok:
+                    if j == 0:
+                        motion = pyrobot.move_joint_trajectory(plan.segments[0], [2.0] * len(plan.segments[0]), 'left')
+                    else:
+                        motion = pyrobot.move_to_pose(plan.poses[j], 2.0, 'left', joint_reference=plan.waypoints[j])
+                    if not motion.success:
+                        result = motion
+                        ok = False
+                if ok:
+                    feedback = pyrobot.get_state('left')
+                    if not feedback.success:
+                        result = feedback
+                        ok = False
+                    else:
+                        actual = feedback.data.ee_pose
+                        target = plan.poses[j]
+                        error = np.linalg.norm(np.array([actual.x-target.x, actual.y-target.y, actual.z-target.z]))
+                        if error > 0.025:
+                            result = {'status': 'pose feedback mismatch', 'transfer': k, 'waypoint': j, 'error_m': error}
+                            ok = False
+                if ok and j == 1:
+                    grip = pyrobot.set_gripper('close', 'left', duration_s=2.0)
+                    if not grip.success:
+                        result = grip
+                        ok = False
+                    else:
+                        gripstate = pyrobot.get_state('left')
+                        if not gripstate.success:
+                            result = gripstate
+                            ok = False
+                if ok and j == 4:
+                    release = pyrobot.set_gripper('open', 'left', duration_s=2.0)
+                    if not release.success:
+                        result = release
+                        ok = False
+                    else:
+                        gripstate = pyrobot.get_state('left')
+                        if not gripstate.success:
+                            result = gripstate
+                            ok = False
+                        else:
+                            if gripstate.data.opening_ratio is None or gripstate.data.opening_ratio < 0.9:
+                                result = {'status': 'open not verified'}
+                                ok = False
+        if ok:
+            verify = pyrobot.capture('head')
+            if not verify.success:
+                result = verify
+                ok = False
+            else:
+                detected = segment_text(verify.data, names[k])
+                if not detected.ok or len(detected.segmentations) == 0:
+                    result = {'status': 'placement not observed', 'transfer': k, 'error': detected.error}
+                    ok = False
+                else:
+                    cloud = mask_to_point_cloud(verify.data, detected.segmentations[0], trim_depth=True)
+                    if len(cloud.points) < 20:
+                        result = {'status': 'placement depth missing', 'transfer': k}
+                        ok = False
+                    else:
+                        lo = np.percentile(cloud.points, 2, axis=0)
+                        hi = np.percentile(cloud.points, 98, axis=0)
+                        observed = (lo + hi) / 2
+                        if np.linalg.norm(observed[:2] - dst[:2]) > 0.03:
+                            result = {'status': 'placement mismatch', 'transfer': k, 'observed': observed, 'target': dst}
+                            ok = False
+if ok:
+    result = {'status': 'transfers executed and positions observed; stability and contacts unverified'}

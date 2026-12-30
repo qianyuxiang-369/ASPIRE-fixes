@@ -1,0 +1,217 @@
+result = None
+r = pyrobot.capture("head")
+ok = r.success and r.data is not None and r.data.depth is not None and r.data.camera_pose is not None and r.data.intrinsics is not None
+if not ok:
+    result = ["capture",r.error]
+if ok:
+    o = r.data
+    p = o.camera_pose
+    i = o.intrinsics
+    d = o.depth
+    v,u = np.indices((i.height,i.width))
+    a = np.stack([(u-i.cx)*d/i.fx,(v-i.cy)*d/i.fy,d],axis=2)
+    q = np.array([p.qx,p.qy,p.qz])
+    b = np.cross(q,a)
+    xyz = a+2*(p.qw*b+np.cross(q,b))+np.array([p.x,p.y,p.z])
+    x = xyz[:,:,0]
+    y = xyz[:,:,1]
+    z = xyz[:,:,2]
+    rgb = o.rgb.astype(np.float64)
+    R = rgb[:,:,0]
+    G = rgb[:,:,1]
+    B = rgb[:,:,2]
+    red = (R > 1.6*G+15) & (R > 1.6*B)
+    dark = (B > R*1.35+4) & (B < 120)
+    white = (R>220)&(G>220)&(B>190)
+    ok = np.count_nonzero(white & np.isfinite(z))>100 and np.count_nonzero(red)>100 and np.count_nonzero(dark)>100
+    if not ok:
+        result = "missing color or surface"
+if ok:
+    table = white & np.isfinite(z)
+    floor = np.median(z[table])
+    top = np.percentile(z[(red|dark)&(z>floor)],99.5)
+    centers = []
+    radii = []
+    heights = []
+    for j in range(2):
+        mask = [red,dark][j] & (z>floor) & (z<top)
+        mx = np.median(x[mask])
+        my = np.median(y[mask])
+        near = (x-mx)**2+(y-my)**2 < ((top-floor)*0.55)**2
+        peak = np.percentile(z[near],99)
+        lid = near & (z>=peak-0.004) & (z<=peak+0.003)
+        bounds = np.percentile(xyz[lid],[0.25,99.75],axis=0)
+        centers = centers + [np.mean(bounds,axis=0)[:2]]
+        radii = radii + [(bounds[1,1]-bounds[0,1])*0.5]
+        heights = heights + [peak-floor]
+    H = np.mean(heights)
+    rad = np.mean(radii)
+    surf = table & (np.abs(z-floor)<0.003)
+    edge = np.percentile(y[surf],99.9)
+    L = int(centers[1][1]>centers[0][1])
+    A = centers[L]
+    C = centers[1-L]
+    T = np.array([min(np.max(x[surf])-2*rad,A[0]+2.6*rad),edge-1.7*rad])
+    graspZ = floor + H*0.52
+    lift = max(0.14,H+0.026)
+    safe = lift
+    box = [np.min(x[surf]),np.min(y[surf]),floor-H*2,np.max(x[surf]),np.max(y[surf]),floor]
+    log = [[A,C,T,H,rad]]
+    buffer = T
+    s = pyrobot.get_state("left")
+    ok = s.success and s.data is not None and s.data.opening_ratio is not None
+    if not ok:
+        result = ["feedback",s.error]
+for leg in range(3):
+    if ok:
+        src = [A,C,buffer][leg]
+        dst = [T,A,C][leg]
+        ps = []
+        for m in range(17):
+            f = [0,0,0,0,0,0,0,0,0.33,0.67,1,1,1,1,1,1,1][m]
+            h = [safe,safe,lift*0.5,0.025,0,0.03,lift*0.55,lift,lift,lift,lift,lift*0.55,0.03,0.003,0.04,safe,safe][m]
+            pt = src+(dst-src)*f
+            if m==0 or m==16:
+                pt = T
+            ps = ps+[[pt[0],pt[1],graspZ+h]]
+        paths = axial_grasps(ps,[0,0,1],[0,0.05,0.102],samples=72)[20:40]
+        fixed = [C,buffer,A][leg]
+        margin = rad*1.05
+        keepout = [fixed[0]-margin,fixed[1]-margin,floor,fixed[0]+margin,fixed[1]+margin,floor+H]
+        plan = plan_paths(s.data,paths,"left",boxes=[box,keepout],swivel=True)
+        ok = plan.ok
+        if not ok:
+            result = ["plan",leg,plan.diagnostics,log]
+    for j in range(17):
+        if ok:
+            goal = plan.poses[j]
+            ref = plan.waypoints[j]
+            duration = max([1.4,1.2,0.85,0.65,0.55,0.6,0.8,0.95,0.85,0.85,0.85,0.95,0.8,0.65,0.55,1.2,1.4][j],1.8*np.max(np.abs(np.array(ref)-s.data.joint_positions)))
+            r = pyrobot.move_to_pose(goal,float(duration),"left",joint_reference=ref)
+            ok = r.success
+            if not ok:
+                result = ["motion",leg,j,r.error]
+            if ok:
+                s = pyrobot.get_state("left")
+                ok = s.success and s.data is not None and s.data.opening_ratio is not None
+                if not ok:
+                    result = ["feedback",s.error]
+            if ok:
+                ee = s.data.ee_pose
+                err = np.linalg.norm([ee.x-goal.x,ee.y-goal.y,ee.z-goal.z])
+                rot = abs(goal.qx*ee.qx+goal.qy*ee.qy+goal.qz*ee.qz+goal.qw*ee.qw)
+                ok = err < 0.012 and rot > 0.999
+                if not ok:
+                    result = ["tracking",leg,j,err,rot,log]
+            if ok and (j==4 or j==13):
+                want = 0.0 if j==4 else 1.0
+                r = pyrobot.set_gripper({"opening_ratio":want},"left",1.0)
+                ok = r.success
+                if not ok:
+                    result = ["motion",leg,j,r.error]
+                if ok:
+                    s = pyrobot.get_state("left")
+                    ok = s.success and s.data is not None and s.data.opening_ratio is not None
+                    if not ok:
+                        result = ["feedback",s.error]
+                if ok:
+                    ratio = s.data.opening_ratio
+                    log = log+[[leg,j,ratio]]
+                    ok = ratio<0.8 if j==4 else ratio>0.9
+                    if not ok:
+                        result = ["hand",log]
+        if ok and (j==7 or j==10):
+            r = pyrobot.capture("head")
+            ok = r.success and r.data is not None and r.data.depth is not None and r.data.camera_pose is not None and r.data.intrinsics is not None
+            if not ok:
+                result = ["capture",r.error]
+            if ok:
+                o = r.data
+                p = o.camera_pose
+                i = o.intrinsics
+                d = o.depth
+                v,u = np.indices((i.height,i.width))
+                a = np.stack([(u-i.cx)*d/i.fx,(v-i.cy)*d/i.fy,d],axis=2)
+                q = np.array([p.qx,p.qy,p.qz])
+                b = np.cross(q,a)
+                xyz = a+2*(p.qw*b+np.cross(q,b))+np.array([p.x,p.y,p.z])
+                x = xyz[:,:,0]
+                y = xyz[:,:,1]
+                z = xyz[:,:,2]
+                rgb = o.rgb.astype(np.float64)
+                R = rgb[:,:,0]
+                G = rgb[:,:,1]
+                B = rgb[:,:,2]
+                red = (R > 1.6*G+15) & (R > 1.6*B)
+                dark = (B > R*1.35+4) & (B < 120)
+                white = (R>220)&(G>220)&(B>190)
+                checkpt = src if j==7 else dst
+                near = (x-checkpt[0])**2+(y-checkpt[1])**2 < (1.6*rad)**2
+                lidZ = floor+H+lift
+                gray = (R>65) & (np.abs(R-B)<28) & (np.abs(R-G)<28)
+                lid = near & gray & (np.abs(z-lidZ)<0.018)
+                body = near & [red,dark][1-L if leg==1 else L] & (z>lidZ-H*0.45) & (z<lidZ)
+                n = np.count_nonzero(lid)
+                nb = np.count_nonzero(body)
+                log = log+[[leg,j,n,nb,np.nanpercentile(z[near],[10,50,90]) if np.any(near) else []]]
+                ok = n>30 or nb>60
+                if not ok:
+                    result = ["lift or retention unverified",log]
+    for repeat in range(2 if leg==2 else 1):
+        if ok and repeat==1:
+            r = pyrobot.set_gripper("open","left",1.25)
+            ok = r.success
+            if not ok:
+                result = ["motion",leg,j,r.error]
+            if ok:
+                s = pyrobot.get_state("left")
+                ok = s.success and s.data is not None and s.data.opening_ratio is not None
+                if not ok:
+                    result = ["feedback",s.error]
+        if ok:
+            r = pyrobot.capture("head")
+            ok = r.success and r.data is not None and r.data.depth is not None and r.data.camera_pose is not None and r.data.intrinsics is not None
+            if not ok:
+                result = ["capture",r.error]
+            if ok:
+                o = r.data
+                p = o.camera_pose
+                i = o.intrinsics
+                d = o.depth
+                v,u = np.indices((i.height,i.width))
+                a = np.stack([(u-i.cx)*d/i.fx,(v-i.cy)*d/i.fy,d],axis=2)
+                q = np.array([p.qx,p.qy,p.qz])
+                b = np.cross(q,a)
+                xyz = a+2*(p.qw*b+np.cross(q,b))+np.array([p.x,p.y,p.z])
+                x = xyz[:,:,0]
+                y = xyz[:,:,1]
+                z = xyz[:,:,2]
+                rgb = o.rgb.astype(np.float64)
+                R = rgb[:,:,0]
+                G = rgb[:,:,1]
+                B = rgb[:,:,2]
+                red = (R > 1.6*G+15) & (R > 1.6*B)
+                dark = (B > R*1.35+4) & (B < 120)
+                white = (R>220)&(G>220)&(B>190)
+                observed = []
+                for k in range(2):
+                    if ok:
+                        target = [dst,[C,T,A][leg]][k]
+                        near = (x-target[0])**2+(y-target[1])**2 < (rad*1.85)**2
+                        lid = near & (np.abs(z-floor-H)<0.005) & (R>65) & (np.abs(R-B)<28)
+                        ok = np.count_nonzero(lid)>100
+                        if ok:
+                            bb = np.percentile(xyz[lid],[0.5,99.5],axis=0)
+                            loc = np.mean(bb,axis=0)[:2]
+                            observed = observed+[loc]
+                            log = log+[[leg,k,loc-target,bb[1]-bb[0]]]
+                            if leg==0 and k==0:
+                                buffer = loc
+                            ok = np.linalg.norm(loc-target)<(rad if leg==0 and k==0 else 0.010)
+                        if not ok:
+                            result = ["placement unverified",leg,k,log]
+                if ok and leg==2:
+                    if repeat==0:
+                        first = np.array(observed)
+                    else:
+                        result = ["observed swap",log,"lid drift",np.array(observed)-first,"contact and stability require evaluation"]

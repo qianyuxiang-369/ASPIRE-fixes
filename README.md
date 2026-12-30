@@ -194,9 +194,10 @@ verified final tightness. Re-ground the current scene and verify the actual outc
 ### Run a PyRobot SDK session
 
 Use the dedicated `.venv-pyrobot` environment for PyRobot development, tests, and services.
-Start with the [SDK setup](docs/pyrobot.md). For simulation, see the
-[G1-swap Fix Loop guide](docs/pyrobot-g1-swap.md) and
-[frozen policies and evaluation records](reports/pyrobot/g1-swap/README.md).
+Start with the [SDK setup](docs/pyrobot.md). The [P9 guide](docs/pyrobot-p9.md) explains
+how to start a G1-swap simulation from a natural-language goal. See the
+[Fix Loop guide](docs/pyrobot-g1-swap.md), [P9 results and offline replay](reports/pyrobot/g1-swap/p9/README.md)
+and [P6.1 reference policies](reports/pyrobot/g1-swap/README.md).
 For the separate S2 workflow, see the [acceptance guide](docs/pyrobot_acceptance.md).
 
 ## Contribution Guidelines

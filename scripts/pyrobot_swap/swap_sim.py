@@ -12,11 +12,12 @@ import numpy as np
 from pyrobot_backend.robot_actions import hand_endpoints, opening_ratio
 from scripts.g1_mujoco import FOLDER, MujocoG1
 
+from .tool import CLOSED_ANGLE
+
 REPOS = Path(
     os.environ.get("PYROBOT_REPOS", Path(__file__).resolve().parents[2] / ".venv-pyrobot/repos")
 )
 SCENE = REPOS / "pyrobot-sdk/examples/G1-swap/scene.xml"
-CLOSED_ANGLE = 0.153  # calibrated finger travel of the reduced hand in run.py
 
 
 class SwapSimulation(MujocoG1):
@@ -70,15 +71,52 @@ class SwapSimulation(MujocoG1):
         )
         return {"states": states, "timestamps": {"arms": time.time_ns()}}
 
+    def _bend(self, targets):
+        if set(targets) == {"left"}:
+            ratio = opening_ratio(self.profile, "left", targets["left"])
+            if ratio is not None:
+                return (1 - ratio) * CLOSED_ANGLE
+        raise ValueError("Only coupled opening of the left hand is articulated")
+
     async def skillhand(self, targets, duration_s):
-        if set(targets) != {"left"}:
-            return {"result": False, "message": "Only the left hand is articulated"}
-        ratio = opening_ratio(self.profile, "left", targets["left"])
-        if ratio is None:
-            return {"result": False, "message": "This hand only supports coupled opening"}
         goal = self.data.qpos[: self.robot_size].copy()
-        goal[self.fingers] = (1 - ratio) * CLOSED_ANGLE
+        try:
+            goal[self.fingers] = self._bend(targets)
+        except ValueError as exc:
+            return {"result": False, "message": str(exc)}
         return await self.interpolate(goal, duration_s)
+
+    async def execute_g1_joint_trajectory(self, body, seed):
+        """Consume the official Backend's validated single-arm stream on the physics clock."""
+        arms = ("left", "right")
+        for side in arms:
+            for name in self.groups[side]["joints"]:
+                if abs(self.data.joint(name).qpos[0] - seed[name]) > 0.001:
+                    return {"result": False, "message": "Arms changed since the SDK snapshot"}
+        group = next(self.groups[s] for s in arms if self.groups[s]["trajectory_key"] in body)
+        indices = [self.model.joint(j).qposadr[0] for j in group["joints"]]
+        rows = body[group["trajectory_key"]]["values"]
+        # Reject an unsupported effector before the first waypoint. No partial execution.
+        try:
+            events = {
+                e["after_waypoint"]: (self._bend(e["targets"]), e["duration_s"])
+                for e in body.get("hand_events", ())
+            }
+        except ValueError as exc:
+            return {"result": False, "message": str(exc)}
+
+        def segments():
+            goal = self.data.qpos[: self.robot_size].copy()
+            for i, (row, duration) in enumerate(
+                zip(rows, body["segment_durations_s"], strict=True)
+            ):
+                goal[indices] = row
+                yield goal, duration
+                if i in events:
+                    goal[self.fingers], hand_duration = events[i]
+                    yield goal, hand_duration
+
+        return await self._play(segments(), smooth=False)
 
     def step(self, pose):
         # Prescribe robot joints only. Never overwrite object velocity or pose.
@@ -94,24 +132,30 @@ class SwapSimulation(MujocoG1):
             self.on_step(self)
 
     async def interpolate(self, goal, duration):
-        if self.active or not math.isfinite(duration) or duration <= 0:
+        if not math.isfinite(duration) or duration <= 0:
+            raise ValueError("Invalid duration")
+        return await self._play([(goal, duration)], smooth=True)
+
+    async def _play(self, segments, *, smooth):
+        if self.active:
             raise ValueError("Busy or invalid duration")
-        start = self.data.qpos[: self.robot_size].copy()
-        delta = goal[: self.robot_size] - start
-        count = max(1, round(duration / self.model.opt.timestep))
         self.active = asyncio.Event()
         try:
-            for i in range(1, count + 1):
-                if self.max_steps is not None and self.motion_steps >= self.max_steps:
-                    self.truncated = True
-                    return {"result": False, "message": "Simulator step limit reached"}
-                if self.active.is_set():
-                    return {"result": False, "cancelled": True}
-                t = i / count
-                self.step(start + delta * (t * t * (3 - 2 * t)))
-                self.motion_steps += 1
-                if i % 5 == 0:
-                    await asyncio.sleep(0)
+            for goal, duration in segments:
+                start = self.data.qpos[: self.robot_size].copy()
+                delta = goal[: self.robot_size] - start
+                count = max(1, round(duration / self.model.opt.timestep))
+                for i in range(1, count + 1):
+                    if self.max_steps is not None and self.motion_steps >= self.max_steps:
+                        self.truncated = True
+                        return {"result": False, "message": "Simulator step limit reached"}
+                    if self.active.is_set():
+                        return {"result": False, "cancelled": True}
+                    t = i / count
+                    self.step(start + delta * (t * t * (3 - 2 * t) if smooth else t))
+                    self.motion_steps += 1
+                    if i % 5 == 0:
+                        await asyncio.sleep(0)
             return {"result": True}
         finally:
             mj.mj_forward(self.model, self.data)

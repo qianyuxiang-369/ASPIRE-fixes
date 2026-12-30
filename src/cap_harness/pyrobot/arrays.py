@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from collections.abc import Mapping
 from dataclasses import fields, is_dataclass
 import math
 from pathlib import Path
@@ -114,7 +115,7 @@ class ArrayStore:
                     with self._lock:
                         self._observations[record["rgb"]["ref"]] = depth_ref, metadata
                 return record
-            if isinstance(item, dict):
+            if isinstance(item, Mapping):
                 return {k: encode(v) for k, v in item.items()}
             if isinstance(item, (list, tuple)):
                 return [encode(v) for v in item]

@@ -7,14 +7,15 @@ from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
+import subprocess
+import tempfile
 
 import numpy as np
 import pyrobot_sdk as sdk
 
 from cap_harness.pyrobot import sdk_policy
+from cap_harness.pyrobot.extensions import GROUPS, catalog, features
 from cap_harness.pyrobot.native import (
-    CONSTRUCTORS,
-    METHODS,
     MOTIONS,
     MUJOCO_EXTENSIONS,
     SDK_VERSION,
@@ -86,13 +87,9 @@ def snapshot(robot):
     )
 
 
-def dependencies(code):
+def dependencies(code, **options):
     """Reuse the adapter's syntax/signature check. Never import or exec the policy."""
-    nodes = list(ast.walk(ast.parse(code)))
-    if any(isinstance(n, ast.Name) and n.id in sdk_policy.LOADERS for n in nodes):
-        raise ValueError("Standalone policy cannot use a previous session's references")
-    scope = {**sdk_policy.BUILTINS, **CONSTRUCTORS, "range": range, "np": np, "pyrobot": None}
-    sdk_policy._validate(code, METHODS, scope)
+    nodes = ast.walk(sdk_policy.validate_standalone(code, **options))
     apis = set()
     parameters = {}
     for node in nodes:
@@ -123,14 +120,49 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def observed_rgbd(session, programs):
+    """Evidence from successful projections of exactly this source, not RGB-only captures."""
+    events = session.parent / "events.jsonl"
+    cameras = set()
+    if programs and events.is_file():
+        with events.open() as lines:
+            for line in lines:
+                row = json.loads(line)
+                if not row.get("ok") or row.get("policy_file") not in programs:
+                    continue
+                for item in row.get("activity", ()):
+                    if item.get("error"):
+                        continue
+                    if item["tool"] == "mask_to_point_cloud":
+                        cameras.add(item["camera"])
+                    elif item["tool"] in {"measure_surface", "fuse_clouds", "depth_visibility"}:
+                        cameras.update(item.get("cameras", ()))
+    return sorted(cameras)
+
+
 def freeze(policy, session, out, *, rgbd=(), state=(), evidence=()):
     code = policy.read_bytes()
-    apis, parameters = dependencies(code.decode())
     logged = session.parent / "policies"
-    if logged.is_dir() and not any(p.read_bytes() == code for p in logged.glob("*.py")):
+    programs = {
+        str(p.relative_to(session.parent)) for p in logged.glob("*.py") if p.read_bytes() == code
+    }
+    if logged.is_dir() and not programs:
         raise ValueError("Policy does not match a logged program in the source session")
     files = {"policy.py": code, "session.json": session.read_bytes()}
-    caps = json.loads(files["session.json"])["capabilities"]
+    selection = policy.with_name("selection.json")
+    if selection.is_file():
+        files["selection.json"] = selection.read_bytes()
+        choice = json.loads(files["selection.json"])
+        if choice["status"] != "development_pass" or choice["sha256"] != digest(code):
+            raise ValueError("Only the unchanged development pass can be packaged")
+        if choice.get("contact_flags"):
+            raise ValueError("Unresolved contact flags in selected trials")
+        if choice.get("author_measurements_ok") is not True:
+            raise ValueError("Author flagged unresolved measurement provenance")
+    source = json.loads(files["session.json"])
+    options = features(source)
+    apis, parameters = dependencies(code.decode(), **options)
+    caps = source["capabilities"]
     if missing := set(apis) - set(caps["supported_apis"]):
         raise ValueError(f"Source session missing {sorted(missing)}")
     for item in state:
@@ -146,22 +178,59 @@ def freeze(policy, session, out, *, rgbd=(), state=(), evidence=()):
         sdk_version=SDK_VERSION,
         required_apis=apis,
         required_parameters=parameters,
-        rgbd=rgbd,
-        state=state,
+        observed_rgbd=observed_rgbd(session, programs),
+        rgbd=list(rgbd),
+        state=list(state),
         sha256={name: digest(data) for name, data in files.items()},
     )
-    out.mkdir(parents=True)
-    for name, data in files.items():
-        (out / name).write_bytes(data)
-    (out / "manifest.json").write_text(json.dumps(manifest, indent=2))
+    names = {n.id for n in ast.walk(ast.parse(code)) if isinstance(n, ast.Name)}
+    for key, (functions, _) in catalog(**options).items():
+        manifest["required_" + key] = sorted(names.intersection(functions))
+    manifest["provider_revisions"] = {
+        key: rev
+        for key, rev in source.get("provider_revisions", {}).items()
+        if {"segment_text", "segment_points", "plan_motion", "contact_grasps"}.intersection(
+            manifest.get("required_" + key, [])
+        )
+    }
+    if out.exists():
+        raise FileExistsError(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out.parent) as scratch:
+        stage = Path(scratch)
+        for name, data in files.items():
+            (stage / name).write_bytes(data)
+        (stage / "manifest.json").write_text(json.dumps(manifest, indent=2))
+        stage.rename(out)
     return manifest
 
 
-def compare(bundle, target):
+def verify_bundle(bundle):
     manifest = json.loads((bundle / "manifest.json").read_text())
     for name, sha in manifest["sha256"].items():
         if digest((bundle / name).read_bytes()) != sha:
             raise ValueError(f"File changed: {name}")
+    return manifest
+
+
+def state_reads(policy, arms):
+    """Conservative review hints only. A missing field may have a fallback."""
+    sides, fields = set(), set()
+    for node in ast.walk(ast.parse(policy.read_bytes())):
+        match node:
+            case ast.Attribute(attr=name) if name in sdk.ArmState.__annotations__:
+                fields.add(name)
+            case ast.Call(func=ast.Attribute(value=ast.Name(id="pyrobot"), attr="get_state")):
+                arm = node.args[0] if node.args else node.keywords[0].value
+                if isinstance(arm, ast.Constant) and arm.value in arms:
+                    sides.add(arm.value)
+                else:
+                    sides.update(arms)
+    return {f"{side}:{field}" for side in sides for field in fields}
+
+
+def compare(bundle, target):
+    manifest = verify_bundle(bundle)
     src = json.loads((bundle / "session.json").read_text())["capabilities"]
     dst = target["capabilities"]
     apis = set(dst["supported_apis"])
@@ -173,6 +242,14 @@ def compare(bundle, target):
     missing = sorted(required_apis - apis)
     blocked = [f"api/{api}" for api in missing]
     unknown = []
+    for kind in GROUPS:
+        for name in manifest.get("required_" + kind, []):
+            if name not in target.get(kind + "_functions", []):
+                unknown.append(f"{kind}/{name}")
+    for name, rev in manifest.get("provider_revisions", {}).items():
+        recorded = target.get("provider_revisions", {}).get(name)
+        if recorded != rev:
+            (blocked if recorded else unknown).append(f"{name}/revision")
     for api, fields in required.items():
         if api not in apis:
             continue
@@ -193,25 +270,61 @@ def compare(bundle, target):
             blocked.append(key)
     if not samples:
         unknown.append("no read-only observations")
+    context = {}
+    if {"plan_paths", "plan_view"}.intersection(manifest.get("required_planning", [])):
+        from cap_harness.pyrobot.planning import check_context
+
+        if dst["robot_model"] != "agibot_g1":
+            blocked.append("planning/robot_model")
+        elif "joint_names" not in blocked:
+            states = {arm: samples.get("get_state/" + arm) for arm in src["arms"]}
+            try:
+                context = check_context({arm: s for arm, s in states.items() if s})
+            except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+                unknown.append(f"planning/context: {exc}")
+            for arm in states:
+                if arm not in context:
+                    unknown.append("planning/fixed_torso/" + arm)
+                elif not context[arm]["matches_planner"]:
+                    blocked.append("planning/fixed_torso/" + arm)
+    if "plan_scene" in manifest.get("required_scene", []) or manifest.get("required_curobo"):
+        from cap_harness.pyrobot.planning import check_context
+
+        states = {a: samples.get(f"get_state/{a}") for a in ("left", "right")}
+        head = samples.get("capture/head", {}).get("camera_pose")
+        if dst["robot_model"] != "agibot_g1":
+            blocked.append("scene/robot_model")
+        elif not all(states.values()) or not head:
+            unknown.append("scene/dual_state_and_head_pose")
+        elif states["left"].get("opening_ratio") is None:
+            blocked.append("scene/left_opening_ratio")
+        elif "joint_names" not in blocked:
+            try:
+                context["measured"] = check_context(states, head_pose=head)
+            except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+                unknown.append(f"scene/context: {exc}")
     sdk_version = target.get("sdk_version") or dst.get("sdk_version")
-    if sdk_version and sdk_version != manifest["sdk_version"]:
+    if sdk_version != manifest["sdk_version"]:
         unknown.append("sdk_version")
     for api in ("get_state", "get_raw_wrench"):
         if api in required_apis and api in apis:
             for arm in src["arms"]:
                 if f"{api}/{arm}" not in samples:
                     unknown.append(f"{api}/{arm}")
-    for field in manifest["state"]:
+    required_state = set(manifest["state"])
+    reads = (
+        state_reads(bundle / "policy.py", src["arms"]) if "get_state" in required_apis else set()
+    )
+    for field in sorted(required_state | reads):
         arm, attr = field.split(":")
         state = samples.get("get_state/" + arm)
-        if state is None:
-            unknown.append(field)
-        elif state.get(attr) is None:
-            blocked.append(field)
+        if state is None or state.get(attr) is None:
+            (blocked if state is not None and field in required_state else unknown).append(field)
     cameras = {c["name"] for c in dst["cameras"] if c["rgb"] and c["depth"]}
-    if "capture" in required_apis and not manifest["rgbd"]:
+    rgbd = manifest["rgbd"] or manifest.get("observed_rgbd", [])
+    if "capture" in required_apis and not rgbd:
         unknown.append("camera requirements unspecified")
-    for group in manifest["rgbd"]:
+    for group in rgbd:
         keys = ["capture/" + name for name in group.split(",") if name in cameras]
         if any(samples.get(k, {}).get("rgbd") for k in keys):
             continue
@@ -219,6 +332,7 @@ def compare(bundle, target):
     return dict(
         source=target.get("source"),
         policy_sha256=manifest["sha256"]["policy.py"],
+        planning_context=context,
         blocked=blocked,
         unverified=unknown,
         errors=target.get("errors", {}),

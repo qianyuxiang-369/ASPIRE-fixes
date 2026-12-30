@@ -11,15 +11,19 @@ import subprocess
 
 from cap_harness.artifacts import RunRecorder
 from cap_harness.environments import camera_size, repository_root
-from cap_harness.pyrobot.tasks import TASKS
+from cap_harness.pyrobot.extensions import features, provider_env
+from cap_harness.pyrobot.tasks import HAND_PROFILE, HORIZON, TASKS
 from cap_harness.run import RunOutcome
 
 ROOT = repository_root()
-HORIZON = 150_000  # 300 seconds at the scene's 2 ms timestep.
 
 
 def _repos():
     return Path(os.getenv("PYROBOT_REPOS", ROOT / ".venv-pyrobot/repos")).resolve()
+
+
+def _layout_angle():
+    return str(float(os.getenv("ASPIRE_PYROBOT_LAYOUT_YAW_DEG", "0")))
 
 
 def simulation_fingerprint() -> str:
@@ -31,10 +35,13 @@ def simulation_fingerprint() -> str:
     scene = repos / "pyrobot-sdk/examples/G1-swap"
     profile = backend / "configs/robots/agibot_g1"
     files = [
+        HAND_PROFILE,
         ROOT / "scripts/pyrobot_g1_swap.py",
         ROOT / "scripts/pyrobot_experiment.py",
         scene / "scene.xml",
         scene / "robot.xml",
+        scene / "hand.py",
+        ROOT / "experiments/pyrobot/clearance.py",
         profile / "camera_calibration.json",
         profile / "profile.json",
         profile / "model.urdf",
@@ -49,6 +56,29 @@ def simulation_fingerprint() -> str:
     ):
         files.extend(sorted(p for p in directory.glob("*.py") if not p.name.startswith("test_")))
     digest = hashlib.sha256()
+    digest.update(_layout_angle().encode())
+    files.extend(sorted((scene / "meshes").glob("*.STL")))
+    if os.getenv("ASPIRE_PYROBOT_TRAJECTORY") == "1":
+        digest.update(b"joint-trajectory")
+        files.append(backend / "src/pyrobot_backend/g1_execution.py")
+    flags = features()
+    core = ROOT / "src/cap_harness"
+    algorithms = ROOT / "experiments/pyrobot"
+    digest.update(json.dumps([flags, provider_env(flags)], sort_keys=True).encode())
+    if flags["planning"] or flags["scene"]:
+        files.extend([algorithms / "plan.py", algorithms / "g1_model.py"])
+    if flags["planning"] or flags["scene"] or os.getenv("ASPIRE_PYROBOT_FEEDBACK") == "1":
+        files.append(algorithms / "preflight.py")
+        files.append(core / "artifacts.py")
+    if os.getenv("ASPIRE_PYROBOT_FEEDBACK") == "1":
+        digest.update(b"process-feedback")
+    if flags["scene"] or flags["vision"]:
+        files.extend([core / "geometry.py", core / "contracts.py"])
+    if flags["curobo"]:
+        files.extend([algorithms / "gpu_plan.py", algorithms / "trajectory.py"])
+    for key, provider in (("vision", "sam3"), ("grasps", "graspnet"), ("curobo", "curobo")):
+        if flags[key]:
+            files.extend(sorted((core / "providers" / provider).glob("*.py")))
     for path in files:
         digest.update(hashlib.sha256(path.read_bytes()).digest())
     return digest.hexdigest()
@@ -74,6 +104,8 @@ def _simulate(recorder, seed, task):
         ROOT / "scripts/pyrobot_g1_swap.py",
         "--seed",
         str(seed),
+        "--layout-yaw-deg",
+        _layout_angle(),
         "--task",
         task,
         "--max-steps",
@@ -150,7 +182,16 @@ def run_simulation(
             recorder.truncated = info["truncated"]
             program_ok = info["program_ok"] and not recorder.truncated
             error = event["error"] or event.get("backend_error")
-            span.output({"calls": event["calls"], "error": error}, ok=program_ok)
+            trace = {"calls": event["calls"], "error": error}
+            if activity := event.get("activity"):
+                trace["activity"] = [
+                    {k: v for k, v in row.items() if k not in ("start_ns", "end_ns")}
+                    for row in activity
+                ]
+                if "call_intervals_s" in info:
+                    for row, times in zip(trace["activity"], info["call_intervals_s"], strict=True):
+                        row["interval_s"] = times
+            span.output(trace, ok=program_ok)
         recorder.identity["simulation"] = {
             key: info[key] for key in ("condition", "camera", "solver", "timestep")
         }
@@ -161,12 +202,18 @@ def run_simulation(
             trajectory_hz=info["trajectory_hz"], sha256=fingerprint
         )
         protocol_success = program_ok and score["success"]
+        if "events" in info:
+            score["events"] = info["events"]
         recorder.save_protocol_evidence(dict(score, protocol_success=protocol_success))
         with (out / "states.jsonl").open() as stream:
             shutil.copyfileobj(stream, recorder.steps)
         (out / "states.jsonl").unlink()
         for image in (run / "images").glob("*.png"):
             (root / "media/keyframes" / image.name).hardlink_to(image)
+        for image in (run / "overlays").glob("*.jpg"):
+            folder = root / "media/overlays"
+            folder.mkdir(exist_ok=True)
+            (folder / image.name).hardlink_to(image)
         index = None
         if capture_videos:
             index = json.loads((out / "video-index.json").read_text())

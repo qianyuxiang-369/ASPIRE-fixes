@@ -1,0 +1,158 @@
+result = {"status":"observation unavailable"}
+obs = pyrobot.capture("head")
+state = pyrobot.get_state("left")
+if not obs.success:
+    result = obs
+else:
+    if not state.success:
+        result = state
+    else:
+        if obs.data is not None and state.data is not None:
+            o = obs.data
+            if o.depth is not None and o.intrinsics is not None and o.camera_pose is not None:
+                rgb = o.rgb.astype(np.float64)
+                d = o.depth
+                k = o.intrinsics
+                p = o.camera_pose
+                qx = p.qx
+                qy = p.qy
+                qz = p.qz
+                qw = p.qw
+                R = np.array([[1-2*(qy*qy+qz*qz),2*(qx*qy-qz*qw),2*(qx*qz+qy*qw)],[2*(qx*qy+qz*qw),1-2*(qx*qx+qz*qz),2*(qy*qz-qx*qw)],[2*(qx*qz-qy*qw),2*(qy*qz+qx*qw),1-2*(qx*qx+qy*qy)]])
+                ij = np.indices(d.shape)
+                x = (ij[1]-k.cx)*d/k.fx
+                y = (ij[0]-k.cy)*d/k.fy
+                X = p.x+R[0,0]*x+R[0,1]*y+R[0,2]*d
+                Y = p.y+R[1,0]*x+R[1,1]*y+R[1,2]*d
+                Z = p.z+R[2,0]*x+R[2,1]*y+R[2,2]*d
+                red0 = (rgb[:,:,0]>120) & (rgb[:,:,1]<65) & (rgb[:,:,2]<65) & np.isfinite(d)
+                white = (rgb[:,:,0]>210) & (rgb[:,:,1]>210) & (rgb[:,:,2]>180) & np.isfinite(d)
+                if np.count_nonzero(red0)>100 and np.count_nonzero(white)>1000:
+                    ym = np.median(Y[red0])
+                    red = red0 & (np.abs(Y-ym)<0.045)
+                    surface = np.median(Z[white])
+                    far = np.percentile(X[white],98)
+                    yl = np.percentile(Y[white],2)
+                    yr = np.percentile(Y[white],98)
+                    cy = (yl+yr)*0.5
+                    wrist = pyrobot.capture("left_wrist")
+                    view_ok = False
+                    if not wrist.success:
+                        result = wrist
+                    else:
+                        if wrist.data is not None:
+                            view = plan_view(state.data,wrist.data,[[float(np.percentile(X[white],2)),float(cy),float(surface+0.08)]],"left")
+                            if view.ok:
+                                moveview = pyrobot.move_joint_trajectory(view.segments[0],[3.0]*len(view.segments[0]),"left")
+                                if not moveview.success:
+                                    result = moveview
+                                else:
+                                    current = pyrobot.get_state("left")
+                                    if not current.success:
+                                        result = current
+                                    else:
+                                        if current.data is not None:
+                                            ap = current.data.ee_pose
+                                            bp = view.poses[0]
+                                            verr = np.sqrt((ap.x-bp.x)**2+(ap.y-bp.y)**2+(ap.z-bp.z)**2)
+                                            if verr<0.015:
+                                                fresh = pyrobot.capture("left_wrist")
+                                                if not fresh.success:
+                                                    result = fresh
+                                                else:
+                                                    if fresh.data is not None:
+                                                        w = fresh.data
+                                                        if w.depth is not None and w.intrinsics is not None and w.camera_pose is not None:
+                                                            wd = w.depth
+                                                            wk = w.intrinsics
+                                                            wp = w.camera_pose
+                                                            a = wp.qx
+                                                            b = wp.qy
+                                                            c = wp.qz
+                                                            e = wp.qw
+                                                            RR = np.array([[1-2*(b*b+c*c),2*(a*b-c*e),2*(a*c+b*e)],[2*(a*b+c*e),1-2*(a*a+c*c),2*(b*c-a*e)],[2*(a*c-b*e),2*(b*c+a*e),1-2*(a*a+b*b)]])
+                                                            ji = np.indices(wd.shape)
+                                                            wx = (ji[1]-wk.cx)*wd/wk.fx
+                                                            wy = (ji[0]-wk.cy)*wd/wk.fy
+                                                            WX = wp.x+RR[0,0]*wx+RR[0,1]*wy+RR[0,2]*wd
+                                                            WY = wp.y+RR[1,0]*wx+RR[1,1]*wy+RR[1,2]*wd
+                                                            WZ = wp.z+RR[2,0]*wx+RR[2,1]*wy+RR[2,2]*wd
+                                                            wrgb = w.rgb.astype(np.float64)
+                                                            wm = (wrgb[:,:,0]>210) & (wrgb[:,:,1]>210) & (wrgb[:,:,2]>180) & np.isfinite(wd) & (np.abs(WZ-surface)<0.01)
+                                                            if np.count_nonzero(wm)>1000:
+                                                                front = np.percentile(WX[wm],2)
+                                                                state = current
+                                                                view_ok = True
+                    if view_ok:
+                        cx = (front+far)*0.5
+                        radius = (np.percentile(Y[red],98)-np.percentile(Y[red],2))*0.5
+                        rx = np.median(X[red])+radius*0.7
+                        ry = (np.percentile(Y[red],2)+np.percentile(Y[red],98))*0.5
+                        rz = surface+0.075
+                        centers = np.array([[rx,ry,rz+0.15],[rx,ry,rz],[rx,ry,rz+0.15],[cx,cy+0.19,rz+0.15],[cx,cy+0.19,rz],[cx,cy+0.19,rz+0.15]])
+                        paths = axial_grasps(centers,[0,0,1],[0,0.05,0.102],samples=72,standoff=[0.08,0,0,0,0,0.08])
+                        boxes = [[front,yl,surface-0.4,far,yr,surface-0.005]]
+                        plan = plan_paths(state.data,paths,"left",boxes=boxes,swivel=True)
+                        if not plan.ok:
+                            result = {"status":"planning failed","diagnostics":plan.diagnostics}
+                        else:
+                            ok = True
+                            for i in range(6):
+                                if ok:
+                                    move = pyrobot.move_to_pose(plan.poses[i],3.0,"left",joint_reference=plan.waypoints[i])
+                                    if not move.success:
+                                        result = move
+                                        ok = False
+                                    else:
+                                        measured = pyrobot.get_state("left")
+                                        if not measured.success:
+                                            result = measured
+                                            ok = False
+                                        else:
+                                            if measured.data is None:
+                                                result = {"status":"missing motion feedback"}
+                                                ok = False
+                                            else:
+                                                a = measured.data.ee_pose
+                                                b = plan.poses[i]
+                                                err = np.sqrt((a.x-b.x)**2+(a.y-b.y)**2+(a.z-b.z)**2)
+                                                dot = np.abs(a.qx*b.qx+a.qy*b.qy+a.qz*b.qz+a.qw*b.qw)
+                                                if err>0.015 or dot<0.995:
+                                                    result = {"status":"pose not verified","error_m":err}
+                                                    ok = False
+                                    if ok and i==1:
+                                        grip = pyrobot.set_gripper("close","left",2.0)
+                                        if not grip.success:
+                                            result = grip
+                                            ok = False
+                                        else:
+                                            feedback = pyrobot.get_state("left")
+                                            if not feedback.success:
+                                                result = feedback
+                                                ok = False
+                                            else:
+                                                if feedback.data is None or feedback.data.opening_ratio is None:
+                                                    result = {"status":"grasp feedback missing"}
+                                                    ok = False
+                                    if ok and i==4:
+                                        grip = pyrobot.set_gripper("open","left",2.0)
+                                        if not grip.success:
+                                            result = grip
+                                            ok = False
+                                        else:
+                                            feedback = pyrobot.get_state("left")
+                                            if not feedback.success:
+                                                result = feedback
+                                                ok = False
+                                            else:
+                                                if feedback.data is None or feedback.data.opening_ratio is None:
+                                                    result = {"status":"opening feedback missing"}
+                                                    ok = False
+                                                else:
+                                                    if feedback.data.opening_ratio<0.9:
+                                                        result = {"status":"hand not open"}
+                                                        ok = False
+                            if ok:
+                                result = {"status":"commands completed; object placement and stability unverified"}
+                else:
+                    result = {"status":"target or surface not detected"}

@@ -1,0 +1,61 @@
+job,mode,seed,prompt,input_boxes,arm_commands,close,warning,blocked_link,red_mm,black_mm,black_before_close,call,link,passed
+8/K3r1,full,1039096023,red can|black can,1,2,16,,,5.345,122.216,False,,,True
+9/D2r1,full,1039096023,red can,1,3,18,,,1.658,123.611,False,,,True
+9/C2r1,full,1039096023,,1,3,14,,,7.209,122.445,False,,,True
+8/K3r1,full,1086640960,red can|black can,1,2,16,,,5.261,134.941,False,,,True
+9/D2r1,full,1086640960,red can,1,3,18,,,2.128,135.713,False,,,True
+9/C2r1,full,1086640960,,1,3,14,,,7.253,135.413,False,,,True
+8/K3r1,full,1286199023,red can|black can,1,2,16,,,5.247,135.562,False,,,True
+9/D2r1,full,1286199023,red can,1,3,18,,,1.857,137.385,False,,,True
+9/C2r1,full,1286199023,,1,3,14,,,7.305,135.873,False,,,True
+8/K3r1,full,1376668608,red can|black can,1,2,16,,,5.25,148.813,False,,,True
+9/D2r1,full,1376668608,red can,1,3,18,,,2.047,150.526,False,,,True
+9/C2r1,full,1376668608,,1,3,14,,,7.302,149.42,False,,,True
+8/K3r1,full,1417167466,red can|black can,1,2,16,,,5.518,137.255,False,,,True
+9/D2r1,full,1417167466,red can,1,3,18,,,1.861,138.867,False,,,True
+9/C2r1,full,1417167466,,1,3,14,,,7.261,137.775,False,,,True
+8/K3r1,full,1486500817,red can|black can,1,2,16,,,5.136,138.085,False,,,True
+9/D2r1,full,1486500817,red can,1,3,18,,,1.895,139.792,False,,,True
+9/C2r1,full,1486500817,,1,3,14,,,7.285,138.315,False,,,True
+8/K3r1,full,1517875687,red can|black can,1,0,,,,,,False,,,False
+9/D2r1,full,1517875687,red can,1,3,18,,,1.885,151.83,False,,,True
+9/C2r1,full,1517875687,,1,3,14,,,7.382,150.379,False,,,True
+8/K3r1,full,1613318683,red can|black can,1,0,,,,,,False,,,False
+9/D2r1,full,1613318683,red can,1,3,18,,,1.675,147.671,False,,,True
+9/C2r1,full,1613318683,,1,3,14,,,7.355,145.946,False,,,True
+8/K3r1,full,1771855876,red can|black can,1,2,16,,,5.571,149.685,False,,,True
+9/D2r1,full,1771855876,red can,1,3,18,,,1.821,151.383,False,,,True
+9/C2r1,full,1771855876,,1,3,14,,,7.346,149.797,False,,,True
+8/K3r1,full,1852940956,red can|black can,1,2,16,,,5.447,133.852,False,,,True
+9/D2r1,full,1852940956,red can,1,3,18,,,2.136,135.569,False,,,True
+9/C2r1,full,1852940956,,1,3,14,,,7.219,134.41,False,,,True
+8/K3r1,reverse,1039096023,red can|black can,1,2,16,12,thumb,4.95,123.389,True,12,Link_hand_l,False
+9/D2r1,reverse,1039096023,red can,1,3,18,14,finger1,1.957,123.791,True,14,finger1,False
+9/C2r1,reverse,1039096023,,1,3,14,10,finger4,7.592,124.438,True,10,finger4,False
+8/K3r1,reverse,1086640960,red can|black can,1,2,16,12,Link_hand_l,5.194,134.398,True,12,Link_hand_l,False
+9/D2r1,reverse,1086640960,red can,1,3,18,14,finger1,1.486,135.345,True,14,thumb,False
+9/C2r1,reverse,1086640960,,1,3,14,12,Link7_l,7.666,134.999,True,12,Link7_l,False
+8/K3r1,reverse,1286199023,red can|black can,1,2,16,12,Link_hand_l,5.311,136.421,True,12,Link_hand_l,False
+9/D2r1,reverse,1286199023,red can,1,3,18,14,finger1,1.683,136.908,True,14,finger1,False
+9/C2r1,reverse,1286199023,,1,3,14,10,finger4,7.469,137.095,True,12,Link7_l,False
+8/K3r1,reverse,1376668608,red can|black can,1,2,16,12,thumb,5.359,147.704,True,12,thumb,False
+9/D2r1,reverse,1376668608,red can,1,3,18,14,thumb,1.586,148.984,True,14,thumb,False
+9/C2r1,reverse,1376668608,,1,3,14,12,Link6_l,7.57,148.048,True,12,Link7_l,False
+8/K3r1,reverse,1417167466,red can|black can,1,2,16,12,thumb,5.2,136.92,True,12,thumb,False
+9/D2r1,reverse,1417167466,red can,1,3,18,14,finger1,1.528,137.808,True,14,thumb,False
+9/C2r1,reverse,1417167466,,1,3,14,12,Link7_l,7.596,137.398,True,12,Link7_l,False
+8/K3r1,reverse,1486500817,red can|black can,1,2,16,12,Link_hand_l,5.206,138.892,True,12,Link_hand_l,False
+9/D2r1,reverse,1486500817,red can,1,3,18,14,finger1,1.674,139.491,True,14,finger1,False
+9/C2r1,reverse,1486500817,,1,3,14,10,finger4,7.637,139.816,True,10,finger4,False
+8/K3r1,reverse,1517875687,red can|black can,1,0,,,,,,False,,,False
+9/D2r1,reverse,1517875687,red can,1,3,18,14,finger1,1.477,151.794,True,14,finger1,False
+9/C2r1,reverse,1517875687,,1,3,14,10,finger4,7.606,152.038,True,10,finger4,False
+8/K3r1,reverse,1613318683,red can|black can,1,0,,,,,,False,,,False
+9/D2r1,reverse,1613318683,red can,1,3,18,14,finger1,1.792,147.45,True,14,finger1,False
+9/C2r1,reverse,1613318683,,1,3,14,10,finger4,7.431,147.59,True,10,finger4,False
+8/K3r1,reverse,1771855876,red can|black can,1,2,16,12,Link_hand_l,5.267,150.324,True,12,Link_hand_l,False
+9/D2r1,reverse,1771855876,red can,1,3,18,14,finger1,1.716,150.918,True,14,finger1,False
+9/C2r1,reverse,1771855876,,1,3,14,10,finger4,7.623,151.11,True,10,finger4,False
+8/K3r1,reverse,1852940956,red can|black can,1,2,16,12,thumb,5.203,134.141,True,12,thumb,False
+9/D2r1,reverse,1852940956,red can,1,3,18,14,finger1,1.981,134.883,True,14,finger1,False
+9/C2r1,reverse,1852940956,,1,3,14,10,finger4,7.652,134.958,True,12,Link7_l,False

@@ -10,6 +10,39 @@ from cap_harness.pyrobot import benchmark
 from cap_harness.run import run_program
 
 
+@pytest.mark.parametrize(
+    "source, error",
+    [
+        ("if False:\n    result = 1", "assign result"),
+        ("result = pyrobot.move_to_pose()", "missing"),
+        ("result = load_array('stale')", "previous session"),
+        ("result = np.load('file')", "unavailable"),
+        ("result = segment_text(None, 'item')", "unavailable function"),
+        ("result = [", "never closed"),
+    ],
+)
+def test_batch_preflight_precedes_all_workers_and_output(tmp_path, monkeypatch, source, error):
+    pytest.importorskip("pyrobot_sdk")
+    from cap_harness.batch import run_seeds
+
+    monkeypatch.delenv("ASPIRE_PYROBOT_VISION", raising=False)
+    program = tmp_path / "program.py"
+    program.write_text(source)
+    output, sweep = tmp_path / "runs", tmp_path / "scores.jsonl"
+    sweep.write_text("keep")
+    with pytest.raises((SyntaxError, TypeError, ValueError), match=error):
+        run_seeds(
+            benchmark="pyrobot-sim",
+            suite="g1_swap",
+            task_id=2,
+            seeds=[51, 52],
+            program_path=program,
+            output_root=output,
+            results_jsonl=sweep,
+        )
+    assert not output.exists() and sweep.read_text() == "keep"
+
+
 @pytest.mark.parametrize("command", ["run", "run-batch"])
 def test_simulation_defaults(command):
     args = parse_args(
@@ -86,6 +119,8 @@ def test_native_record_keeps_execution_and_score_separate(
         run.mkdir(parents=True)
         (run / "session.json").write_text('{"capabilities":{"sdk_version":"test"}}')
         event = dict(tool="cap_run_program", calls=[], result=True, error=None)
+        if ok:
+            event["activity"] = [dict(index=1, tool="pyrobot.capture", start_ns=10, end_ns=20)]
         (run / "events.jsonl").write_text(json.dumps(event))
         info = dict(
             program_ok=ok,
@@ -97,6 +132,8 @@ def test_native_record_keeps_execution_and_score_separate(
             motion_steps=10,
             truncated=truncated,
         )
+        if ok:
+            info["events"] = [dict(event="contact", call=1)]
         (out / "execution.json").write_text(json.dumps(info))
         (out / "score.json").write_text('{"success":false}')
         (out / "states.jsonl").write_text('{"sim":0.6,"qpos":[]}\n')
@@ -113,6 +150,14 @@ def test_native_record_keeps_execution_and_score_separate(
     assert outcome["environment_truncated"] == truncated
     assert json.loads((root / "source/program-result.json").read_text()) is True
     assert json.loads((root / "run.json").read_text())["simulation"]["condition"] == {"seed": 0}
+    evidence = json.loads((root / "evaluation/protocol.json").read_text())
+    trace = json.loads(next(root.glob("trace/calls/*/output.json")).read_text())
+    if ok:
+        assert evidence["events"] == [dict(event="contact", call=1)]
+        assert trace["activity"] == [dict(index=1, tool="pyrobot.capture")]
+    else:
+        assert "events" not in evidence and "activity" not in trace
+    assert "condition" not in evidence and "condition" not in trace
     assert (root / "episode/steps.jsonl").read_text()
     assert (root / "manifest.json").exists()
     assert not list(root.rglob("*.mp4"))

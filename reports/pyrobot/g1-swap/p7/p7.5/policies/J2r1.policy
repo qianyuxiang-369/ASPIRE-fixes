@@ -1,0 +1,128 @@
+result = {'status':'not_started'}
+h = pyrobot.capture('head')
+result = h
+if h.success and h.data is not None:
+    w = pyrobot.capture('left_wrist')
+    result = w
+    if w.success and w.data is not None:
+        st = pyrobot.get_state('left')
+        result = st
+        if st.success and st.data is not None:
+            red = segment_text(h.data, 'red can')
+            black = segment_text(h.data, 'black can')
+            result = {'red':red,'black':black}
+            if red.ok and black.ok and len(red.segmentations)>0 and len(black.segmentations)>0:
+                rc = mask_to_point_cloud(h.data, red.segmentations[0], trim_depth=True)
+                bc = mask_to_point_cloud(h.data, black.segmentations[0], trim_depth=True)
+                rlo = np.min(rc.points,axis=0)
+                rhi = np.max(rc.points,axis=0)
+                blo = np.min(bc.points,axis=0)
+                bhi = np.max(bc.points,axis=0)
+                surface = measure_surface([h.data], float(rlo[2]), tolerance=0.008)
+                first_surface = surface
+                viewpoints = np.array([[surface.minimum[0]-0.10,surface.minimum[1],surface.center[2]],[surface.minimum[0]-0.10,surface.maximum[1],surface.center[2]],[surface.center[0],surface.center[1],surface.center[2]]])
+                view = plan_view(st.data,w.data,viewpoints, 'left')
+                result = {'stage':'view_plan','plan':view}
+                if view.ok:
+                    durations = []
+                    for j in range(len(view.segments[0])):
+                        durations = durations + [2.0]
+                    mv = pyrobot.move_joint_trajectory(view.segments[0],durations,'left')
+                    result = mv
+                    if mv.success:
+                        vs = pyrobot.get_state('left')
+                        result = vs
+                        if vs.success and vs.data is not None:
+                            vp = view.poses[0]
+                            e = vs.data.ee_pose
+                            err = np.linalg.norm(np.array([e.x-vp.x,e.y-vp.y,e.z-vp.z]))
+                            if err < 0.02:
+                                ww = pyrobot.capture('left_wrist')
+                                result = ww
+                                if ww.success and ww.data is not None:
+                                    surface = measure_surface([h.data,ww.data], float(rlo[2]), tolerance=0.008)
+                                    result = {'stage':'surface','surface':surface}
+                                    xlo = surface.minimum[0]
+                                    xhi = surface.maximum[0]
+                                    ylo = surface.minimum[1]
+                                    yhi = surface.maximum[1]
+                                    known = True
+                                    if 'xmin' in surface.uncertain:
+                                        if 'xmin' in first_surface.uncertain:
+                                            known = False
+                                        else:
+                                            xlo = first_surface.minimum[0]
+                                    if 'xmax' in surface.uncertain:
+                                        if 'xmax' in first_surface.uncertain:
+                                            known = False
+                                        else:
+                                            xhi = first_surface.maximum[0]
+                                    if 'ymin' in surface.uncertain:
+                                        if 'ymin' in first_surface.uncertain:
+                                            known = False
+                                        else:
+                                            ylo = first_surface.minimum[1]
+                                    if 'ymax' in surface.uncertain:
+                                        if 'ymax' in first_surface.uncertain:
+                                            known = False
+                                        else:
+                                            yhi = first_surface.maximum[1]
+                                    if known:
+                                        center = (rlo+rhi)*0.5
+                                        goal = np.array([(xlo+xhi)*0.5,(ylo+yhi)*0.5+0.19,center[2]])
+                                        lift = center + np.array([0.0,0.0,0.135])
+                                        highgoal = goal + np.array([0.0,0.0,0.135])
+                                        centers = np.array([center,center,lift,highgoal,goal,goal])
+                                        paths = axial_grasps(centers,[0.0,0.0,1.0],[0.0,0.05,0.102],samples=72,standoff=[0.10,0.0,0.0,0.0,0.0,0.10])
+                                        box = [float(xlo),float(ylo),float(surface.center[2]-0.3),float(xhi),float(yhi),float(surface.center[2]-0.01)]
+                                        bbox = [float(blo[0]-0.015),float(blo[1]-0.015),float(blo[2]-0.02),float(bhi[0]+0.015),float(bhi[1]+0.015),float(bhi[2]+0.015)]
+                                        plan = plan_paths(vs.data,paths,'left',boxes=[box,bbox],free_segments=[0],swivel=True)
+                                        result = {'stage':'grasp_plan','plan':plan,'surface':surface,'center':center,'goal':goal}
+                                        if plan.ok:
+                                            good = True
+                                            for i in range(6):
+                                                if good:
+                                                    if i == 0:
+                                                        ds = []
+                                                        for j in range(len(plan.segments[i])):
+                                                            ds = ds + [2.0]
+                                                        m = pyrobot.move_joint_trajectory(plan.segments[i],ds,'left')
+                                                    else:
+                                                        m = pyrobot.move_to_pose(plan.poses[i],2.0,'left',joint_reference=plan.waypoints[i])
+                                                    result = m
+                                                    if not m.success:
+                                                        good = False
+                                                    else:
+                                                        feedback = pyrobot.get_state('left')
+                                                        result = feedback
+                                                        if not feedback.success or feedback.data is None:
+                                                            good = False
+                                                        else:
+                                                            q = feedback.data.ee_pose
+                                                            target = plan.poses[i]
+                                                            distance = np.linalg.norm(np.array([q.x-target.x,q.y-target.y,q.z-target.z]))
+                                                            if distance > 0.02:
+                                                                good = False
+                                                            if good and i == 1:
+                                                                g = pyrobot.set_gripper('close','left',2.0)
+                                                                result = g
+                                                                if not g.success:
+                                                                    good = False
+                                                                else:
+                                                                    gs = pyrobot.get_state('left')
+                                                                    result = gs
+                                                                    if not gs.success or gs.data is None or gs.data.opening_ratio is None:
+                                                                        good = False
+                                                            if good and i == 4:
+                                                                g = pyrobot.set_gripper('open','left',2.0)
+                                                                result = g
+                                                                if not g.success:
+                                                                    good = False
+                                                                else:
+                                                                    gs = pyrobot.get_state('left')
+                                                                    result = gs
+                                                                    if not gs.success or gs.data is None or gs.data.opening_ratio is None or gs.data.opening_ratio < 0.9:
+                                                                        good = False
+                                            if good:
+                                                final = pyrobot.capture('head')
+                                                result = {'stage':'completed_unverified','observation':final,'goal':goal}

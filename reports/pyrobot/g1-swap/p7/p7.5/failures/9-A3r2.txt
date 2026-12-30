@@ -1,0 +1,105 @@
+result = {"status":"observation unavailable"}
+r = pyrobot.capture("head")
+if not r.success:
+    result = r
+else:
+    o = r.data
+    if o is not None and o.depth is not None and o.intrinsics is not None and o.camera_pose is not None:
+        d = o.depth
+        c = o.rgb.astype(np.float64)
+        p = o.camera_pose
+        h = o.intrinsics
+        qx = p.qx
+        qy = p.qy
+        qz = p.qz
+        qw = p.qw
+        rot = np.array([[1-2*(qy*qy+qz*qz),2*(qx*qy-qz*qw),2*(qx*qz+qy*qw)],[2*(qx*qy+qz*qw),1-2*(qx*qx+qz*qz),2*(qy*qz-qx*qw)],[2*(qx*qz-qy*qw),2*(qy*qz+qx*qw),1-2*(qx*qx+qy*qy)]])
+        v,u = np.indices(d.shape)
+        x = (u-h.cx)*d/h.fx
+        y = (v-h.cy)*d/h.fy
+        X = rot[0,0]*x+rot[0,1]*y+rot[0,2]*d+p.x
+        Y = rot[1,0]*x+rot[1,1]*y+rot[1,2]*d+p.y
+        Z = rot[2,0]*x+rot[2,1]*y+rot[2,2]*d+p.z
+        red = (c[:,:,0]>80)&(c[:,:,0]>c[:,:,1]*1.6)&(c[:,:,0]>c[:,:,2]*1.4)&np.isfinite(d)
+        white = (c[:,:,0]>180)&(c[:,:,1]>180)&(c[:,:,2]>160)&np.isfinite(d)&(v>450)
+        if np.sum(red)>100 and np.sum(white)>1000:
+            floor = float(np.median(Z[white]))
+            red = red & (Z>floor+0.015) & (Z<floor+0.18)
+            black = (c[:,:,0]<55)&(c[:,:,1]<55)&(c[:,:,2]<75)&np.isfinite(d)&(Z>floor+0.015)&(Z<floor+0.18)&(v>450)
+            if np.sum(red)>100 and np.sum(black)>100:
+                rx = float(np.median(X[red]))+0.025
+                ry = float(np.median(Y[red]))
+                bx = float(np.median(X[black]))+0.025
+                by = float(np.median(Y[black]))
+                z = floor+0.075
+                tx = rx
+                ty = max(ry,by)+0.12
+                src = [[rx,ry,z],[bx,by,z],[tx,ty,z]]
+                dst = [[tx,ty,z],[rx,ry,z],[bx,by,z]]
+                box = [[float(np.percentile(X[white],1)),float(np.percentile(Y[white],1)),floor-0.2,float(np.percentile(X[white],99)),float(np.percentile(Y[white],99)),floor-0.005]]
+                ok = True
+                result = {"status":"started","red":[rx,ry,z],"black":[bx,by,z],"buffer":[tx,ty,z]}
+                for k in range(3):
+                    if ok:
+                        s = pyrobot.get_state("left")
+                        if not s.success or s.data is None:
+                            ok = False
+                            result = s
+                        else:
+                            a = src[k]
+                            b = dst[k]
+                            centers = np.array([[a[0],a[1],a[2]+0.16],[a[0],a[1],a[2]],[a[0],a[1],a[2]+0.16],[b[0],b[1],b[2]+0.16],[b[0],b[1],b[2]],[b[0],b[1],b[2]+0.16]])
+                            paths = axial_grasps(centers, [0,0,1], [0,0.05,0.102], samples=36)
+                            plan = plan_paths(s.data, paths, "left", boxes=box, free_segments=[0])
+                            if not plan.ok:
+                                ok = False
+                                result = {"status":"planning failed","stage":k,"diagnostics":plan.diagnostics}
+                            else:
+                                for j in range(6):
+                                    if ok:
+                                        if j == 0:
+                                            m = pyrobot.move_joint_trajectory(plan.segments[0], [3.0]*len(plan.segments[0]), "left")
+                                        else:
+                                            m = pyrobot.move_to_pose(plan.poses[j], 3.0, "left", joint_reference=plan.waypoints[j])
+                                        if not m.success:
+                                            result = m
+                                            ok = False
+                                        else:
+                                            state = pyrobot.get_state("left")
+                                            if not state.success or state.data is None:
+                                                result = state
+                                                ok = False
+                                            else:
+                                                pos = state.data.ee_pose
+                                                target = plan.poses[j]
+                                                err = np.sqrt((pos.x-target.x)*(pos.x-target.x)+(pos.y-target.y)*(pos.y-target.y)+(pos.z-target.z)*(pos.z-target.z))
+                                                if err > 0.015:
+                                                    ok = False
+                                                    result = {"status":"pose not verified","stage":k,"step":j,"error":float(err)}
+                                                else:
+                                                    if j == 1:
+                                                        grip = pyrobot.set_gripper("close","left",2.0)
+                                                        if not grip.success:
+                                                            ok = False
+                                                            result = grip
+                                                        else:
+                                                            gs = pyrobot.get_state("left")
+                                                            if not gs.success or gs.data is None or gs.data.opening_ratio is None:
+                                                                ok = False
+                                                                result = gs
+                                                    if j == 4:
+                                                        grip = pyrobot.set_gripper("open","left",2.0)
+                                                        if not grip.success:
+                                                            ok = False
+                                                            result = grip
+                                                        else:
+                                                            gs = pyrobot.get_state("left")
+                                                            if not gs.success or gs.data is None or gs.data.opening_ratio is None or gs.data.opening_ratio < 0.9:
+                                                                ok = False
+                                                                result = gs
+                if ok:
+                    result = {"status":"motions completed; object placement unverified"}
+            else:
+                result = {"status":"can segmentation failed"}
+        else:
+            result = {"status":"surface segmentation failed"}

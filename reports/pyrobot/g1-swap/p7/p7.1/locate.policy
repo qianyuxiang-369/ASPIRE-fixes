@@ -1,0 +1,10 @@
+obs = pyrobot.capture(camera="head").data
+red_seg = segment_text(obs, "red can")
+black_seg = segment_text(obs, "black can")
+red_cloud = mask_to_point_cloud(obs, red_seg.segmentations[0], trim_depth=True)
+black_cloud = mask_to_point_cloud(obs, black_seg.segmentations[0], trim_depth=True)
+r = red_cloud.points
+b = black_cloud.points
+red = [(float(np.percentile(r[:, 0], 2)) + float(np.percentile(r[:, 0], 98))) / 2, (float(np.percentile(r[:, 1], 2)) + float(np.percentile(r[:, 1], 98))) / 2, (float(np.percentile(r[:, 2], 2)) + float(np.percentile(r[:, 2], 98))) / 2]
+black = [(float(np.percentile(b[:, 0], 2)) + float(np.percentile(b[:, 0], 98))) / 2, (float(np.percentile(b[:, 1], 2)) + float(np.percentile(b[:, 1], 98))) / 2, (float(np.percentile(b[:, 2], 2)) + float(np.percentile(b[:, 2], 98))) / 2]
+result = {"red": red, "black": black}

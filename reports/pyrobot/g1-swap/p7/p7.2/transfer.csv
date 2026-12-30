@@ -1,0 +1,16 @@
+seed,program_ok,task_success,protocol_success,lifts,red_final_mm,black_final_mm,cabinet_collision,video_bytes
+51,True,True,True,red,9.5043,0.0483,False,163968
+52,True,True,True,red,5.7996,0.0475,False,163552
+53,True,True,True,red,6.5182,0.0477,False,162724
+54,True,True,True,red,6.1994,0.0488,False,163508
+55,True,True,True,red,5.8404,0.0477,False,166001
+56,True,True,True,red,9.2088,0.0476,False,164100
+57,True,False,False,red,11.0124,0.0473,False,163265
+58,True,True,True,red,5.858,0.0479,False,162639
+59,True,True,True,red,5.716,0.0481,False,160248
+60,True,True,True,red,6.6196,0.0489,False,161548
+61,True,True,True,red,5.8986,0.0477,False,162684
+62,True,True,True,red,4.7384,0.0478,False,163954
+63,True,True,True,red,2.8463,0.048,False,163808
+64,True,True,True,red,6.0961,0.047,False,162454
+65,True,True,True,red,5.0977,0.0476,False,163870

@@ -2,7 +2,7 @@
 
 > 此文保留早期需求分析。当前接入以 [SDK 0.1.0 接口对照](pyrobot.md#原生-sdk-接口对照) 和现场能力为准。S2 开度单位是米，主动观测还需相机标定和授权。
 
-这份文档对照 ASPIRE 现有代码（[api-reference.md](api-reference.md)、[api.py](../src/cap_harness/api.py)、[libero/adapter.py](../src/cap_harness/libero/adapter.py)、[tabletop_s2/adapter.py](../src/cap_harness/tabletop_s2/adapter.py)）和 [机器人统一接口.md](../third_party/%E6%9C%BA%E5%99%A8%E4%BA%BA%E7%BB%9F%E4%B8%80%E6%8E%A5%E5%8F%A3/%E6%9C%BA%E5%99%A8%E4%BA%BA%E7%BB%9F%E4%B8%80%E6%8E%A5%E5%8F%A3.md)，整理了**所有不绑定特定任务、任何上层策略或 Agent 都会用到的通用能力**：
+本文对照 [api-reference.md](api-reference.md)、[api.py](../src/cap_harness/api.py)、[libero/adapter.py](../src/cap_harness/libero/adapter.py) 和本地厂商资料《机器人统一接口》（未随仓库分发），整理上层策略和 Agent 会用到的通用能力。早期对照使用的 `src/cap_harness/tabletop_s2/adapter.py` 保留在归档标签 `archive/tabletop-s2-20261218` 中。
 
 - **A 部分**：上层绕不过去、必须由 `pyrobot_backend` 补齐的通用能力（按 P0 / P1 / P2 排优先级，并标出各自面向的场景：**LIBERO** / **Tabletop S2**）。
 - **B 部分**：上层自己就能做、不需要改后端的能力。

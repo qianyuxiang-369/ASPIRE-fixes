@@ -1,0 +1,183 @@
+result = {"status":"observation unavailable"}
+ok = True
+c = pyrobot.capture("head")
+if not c.success:
+    result = c
+    ok = False
+elif c.data is None:
+    ok = False
+else:
+    o = c.data
+    if o.depth is None or o.intrinsics is None or o.camera_pose is None:
+        ok = False
+if ok:
+    d = o.depth
+    rgb = o.rgb.astype(np.float64)
+    yy, xx = np.indices(d.shape)
+    p = o.camera_pose
+    a = p.qx
+    b = p.qy
+    cc = p.qz
+    w = p.qw
+    R = np.array([[1-2*(b*b+cc*cc),2*(a*b-cc*w),2*(a*cc+b*w)],[2*(a*b+cc*w),1-2*(a*a+cc*cc),2*(b*cc-a*w)],[2*(a*cc-b*w),2*(b*cc+a*w),1-2*(a*a+b*b)]])
+    X = (xx-o.intrinsics.cx)*d/o.intrinsics.fx
+    Y = (yy-o.intrinsics.cy)*d/o.intrinsics.fy
+    wx = p.x+R[0,0]*X+R[0,1]*Y+R[0,2]*d
+    wy = p.y+R[1,0]*X+R[1,1]*Y+R[1,2]*d
+    wz = p.z+R[2,0]*X+R[2,1]*Y+R[2,2]*d
+    red = (rgb[:,:,0]>100)&(rgb[:,:,0]>rgb[:,:,1]*1.5)&(rgb[:,:,0]>rgb[:,:,2]*1.5)&np.isfinite(d)
+    if np.count_nonzero(red)<100:
+        result = {"status":"red can not visible"}
+        ok = False
+if ok:
+    rx0 = float(np.median(wx[red]))
+    ry0 = float(np.median(wy[red]))
+    red = red & (np.abs(wx-rx0)<0.08) & (np.abs(wy-ry0)<0.08)
+    rx = float(np.percentile(wx[red],5))+0.025
+    ry = float((np.percentile(wy[red],5)+np.percentile(wy[red],95))/2)
+    rz = float((np.percentile(wz[red],5)+np.percentile(wz[red],95))/2)
+    base = float(np.percentile(wz[red],5))-0.013
+    plane = np.isfinite(d)&(np.abs(wz-base)<0.008)&(np.abs(wx-rx)<0.4)&(np.abs(wy-ry)<0.6)
+    if np.count_nonzero(plane)<500:
+        result = {"status":"cabinet top not visible"}
+        ok = False
+if ok:
+    gx = float((np.percentile(wx[plane],0.5)+np.percentile(wx[plane],99.5))/2)
+    gy = float((np.percentile(wy[plane],0.5)+np.percentile(wy[plane],99.5))/2)+0.190
+    result = {"status":"planned","red":[rx,ry,rz],"goal":[gx,gy,base]}
+    s = pyrobot.set_gripper("open", arm="left", duration_s=1.0)
+    if not s.success:
+        result = s
+        ok = False
+if ok:
+    s = pyrobot.get_state("left")
+    if not s.success:
+        result = s
+        ok = False
+    elif s.data is None or s.data.opening_ratio is None:
+        result = {"status":"opening unverified"}
+        ok = False
+    elif s.data.opening_ratio < 0.9:
+        result = {"status":"hand not open"}
+        ok = False
+if ok:
+    target = Pose6D(rx-0.15,ry,rz+0.102,0.5,-0.5,-0.5,0.5)
+    s = pyrobot.move_to_pose(target, duration_s=3.0, arm="left")
+    if not s.success:
+        result = s
+        ok = False
+if ok:
+    s = pyrobot.get_state("left")
+    if not s.success:
+        result = s
+        ok = False
+    elif s.data is None:
+        result = {"status":"approach unverified"}
+        ok = False
+    elif np.linalg.norm(np.array([s.data.ee_pose.x-target.x,s.data.ee_pose.y-target.y,s.data.ee_pose.z-target.z]))>0.02:
+        result = {"status":"approach inaccurate"}
+        ok = False
+if ok:
+    target = Pose6D(rx-0.05,ry,rz+0.102,0.5,-0.5,-0.5,0.5)
+    s = pyrobot.move_to_pose(target, duration_s=2.0, arm="left")
+    if not s.success:
+        result = s
+        ok = False
+if ok:
+    s = pyrobot.get_state("left")
+    if not s.success:
+        result = s
+        ok = False
+    elif s.data is None:
+        result = {"status":"grasp pose unverified"}
+        ok = False
+    elif np.linalg.norm(np.array([s.data.ee_pose.x-target.x,s.data.ee_pose.y-target.y,s.data.ee_pose.z-target.z]))>0.02:
+        result = {"status":"grasp pose inaccurate"}
+        ok = False
+if ok:
+    s = pyrobot.set_gripper("close",arm="left",duration_s=2.0)
+    if not s.success:
+        result = s
+        ok = False
+if ok:
+    s = pyrobot.get_state("left")
+    if not s.success:
+        result = s
+        ok = False
+    elif s.data is None or s.data.opening_ratio is None:
+        result = {"status":"grasp extent unverified"}
+        ok = False
+if ok:
+    target = Pose6D(rx-0.05,ry,rz+0.262,0.5,-0.5,-0.5,0.5)
+    s = pyrobot.move_to_pose(target,duration_s=3.0,arm="left")
+    if not s.success:
+        result = s
+        ok = False
+if ok:
+    s = pyrobot.get_state("left")
+    if not s.success:
+        result = s
+        ok = False
+    elif s.data is None:
+        result = {"status":"lift unverified"}
+        ok = False
+    elif np.linalg.norm(np.array([s.data.ee_pose.x-target.x,s.data.ee_pose.y-target.y,s.data.ee_pose.z-target.z]))>0.02:
+        result = {"status":"lift inaccurate"}
+        ok = False
+if ok:
+    target = Pose6D(gx-0.05,gy,rz+0.262,0.5,-0.5,-0.5,0.5)
+    s = pyrobot.move_to_pose(target,duration_s=3.0,arm="left")
+    if not s.success:
+        result = s
+        ok = False
+if ok:
+    s = pyrobot.get_state("left")
+    if not s.success:
+        result = s
+        ok = False
+    elif s.data is None:
+        result = {"status":"transfer unverified"}
+        ok = False
+    elif np.linalg.norm(np.array([s.data.ee_pose.x-target.x,s.data.ee_pose.y-target.y,s.data.ee_pose.z-target.z]))>0.02:
+        result = {"status":"transfer inaccurate"}
+        ok = False
+if ok:
+    target = Pose6D(gx-0.05,gy,rz+0.102,0.5,-0.5,-0.5,0.5)
+    s = pyrobot.move_to_pose(target,duration_s=3.0,arm="left")
+    if not s.success:
+        result = s
+        ok = False
+if ok:
+    s = pyrobot.get_state("left")
+    if not s.success:
+        result = s
+        ok = False
+    elif s.data is None:
+        result = {"status":"placement unverified"}
+        ok = False
+    elif np.linalg.norm(np.array([s.data.ee_pose.x-target.x,s.data.ee_pose.y-target.y,s.data.ee_pose.z-target.z]))>0.02:
+        result = {"status":"placement inaccurate"}
+        ok = False
+if ok:
+    s = pyrobot.set_gripper("open",arm="left",duration_s=2.0)
+    if not s.success:
+        result = s
+        ok = False
+if ok:
+    s = pyrobot.get_state("left")
+    if not s.success:
+        result = s
+        ok = False
+    elif s.data is None or s.data.opening_ratio is None:
+        result = {"status":"release unverified"}
+        ok = False
+    elif s.data.opening_ratio < 0.9:
+        result = {"status":"release incomplete"}
+        ok = False
+if ok:
+    s = pyrobot.move_by_pose(DeltaPose6D(dx=-0.12,dz=0.08),duration_s=3.0,arm="left")
+    if not s.success:
+        result = s
+        ok = False
+    else:
+        result = {"status":"commands completed; object placement and stability unverified"}

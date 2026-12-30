@@ -1596,6 +1596,8 @@ def test_an_unusable_report_is_visible_rather_than_reading_as_nothing_proposed(t
 def test_pyrobot_worker_receives_campaign_partition_and_goal(tmp_path, monkeypatch):
     from cap_harness.pyrobot.benchmark import HORIZON
 
+    monkeypatch.delenv("ASPIRE_PYROBOT_FEEDBACK", raising=False)
+    monkeypatch.delenv("ASPIRE_PYROBOT_VISION", raising=False)
     dispatch = load_script("dispatch")
     task = dict(benchmark="pyrobot-sim", suite="example", task_id=1, language="Observe the scene.")
     (tmp_path / "tasks.json").write_text(json.dumps([task]))
@@ -1627,6 +1629,12 @@ def test_pyrobot_worker_receives_campaign_partition_and_goal(tmp_path, monkeypat
     assert "PyRobot simulation profile" in prompt and task["language"] in prompt
     assert "get_observation()" not in prompt and "--no-videos" not in prompt
     assert "### Step 3" in prompt and "skill_report.json" in prompt
+    assert "After selection run Step 4 once" in prompt and "coordinator-only" in prompt
+    assert "protocol.json events" not in prompt
+    monkeypatch.setenv("ASPIRE_PYROBOT_FEEDBACK", "1")
+    assert dispatch.main() == 0
+    feedback_prompt = (tmp_path / "prompts" / "worker_example_1.txt").read_text()
+    assert "protocol.json events" in feedback_prompt and "segment_text" not in feedback_prompt
 
 
 def test_proposed_edit_can_reference_library_title():
@@ -1646,8 +1654,14 @@ def test_pyrobot_verification_isolated_from_solutions(tmp_path, monkeypatch):
     source = tmp_path / "pyrobot-sim/g1_swap/task_0"
     source.mkdir(parents=True)
     (source / "fix_code.py").write_text("secret_solution")
+    runs = source / "validation/runs/run-1"
+    runs.mkdir(parents=True)
+    (runs / "manifest.json").write_text(json.dumps({"passes": 8}))
     edit = dict(
-        skill="pyrobot.md", section="PyRobot SDK observations", change="Check optional fields."
+        skill="pyrobot.md",
+        section="PyRobot SDK observations",
+        change="Check optional fields.",
+        why="private diagnostics",
     )
     (source / "skill_report.json").write_text(json.dumps(dict(proposed_edits=[edit])))
     monkeypatch.setattr(
@@ -1674,8 +1688,16 @@ def test_pyrobot_verification_isolated_from_solutions(tmp_path, monkeypatch):
     assert "--seeds 21 22 24 26 27" in prompt and task["language"] in prompt
     assert edit["change"] in proposal and "?/10" in proposal
     assert all(
-        x not in prompt + proposal for x in ("secret_solution", "Standing disputes", str(source))
+        x not in prompt + proposal
+        for x in (
+            "secret_solution",
+            "private diagnostics",
+            "8/10",
+            "Standing disputes",
+            str(source),
+        )
     )
+    assert "report void" in prompt and "two-attempt" in prompt
 
 
 @pytest.mark.parametrize("filename", ["subagent-prompt.md", "verifier-prompt.md"])

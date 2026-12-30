@@ -50,6 +50,7 @@ def validate_tasks(path: Path) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--tasks", type=Path, required=True, help="campaign task list JSON")
+    parser.add_argument("--run-root", type=Path, help="explicit new campaign, leave LATEST alone")
     parser.add_argument("--name", default="", help="optional short slug appended to the stamp")
     parser.add_argument(
         "--heldout-count",
@@ -97,7 +98,7 @@ def main() -> None:
         slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", args.name).strip("-")
         stamp = f"{stamp}_{slug}"
 
-    run_root = RUNS_ROOT / stamp
+    run_root = args.run_root.resolve() if args.run_root else RUNS_ROOT / stamp
     if run_root.exists():
         raise SystemExit(f"campaign root already exists: {run_root}")
     run_root.mkdir(parents=True)
@@ -114,10 +115,11 @@ def main() -> None:
         + "\n"
     )
 
-    temporary = LATEST_LINK.with_name("LATEST.tmp")
-    temporary.unlink(missing_ok=True)
-    temporary.symlink_to(stamp)
-    temporary.replace(LATEST_LINK)
+    if args.run_root is None:
+        temporary = LATEST_LINK.with_name("LATEST.tmp")
+        temporary.unlink(missing_ok=True)
+        temporary.symlink_to(stamp)
+        temporary.replace(LATEST_LINK)
 
     print(f"RUN_ROOT={run_root}")
 
